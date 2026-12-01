@@ -4,13 +4,15 @@ package rc4rw
 import (
 	"crypto/rc4"
 	"io"
+	"slices"
 )
 
 // ReadWriter is an RC4 ReadWriter.
 type ReadWriter struct {
-	rw  io.ReadWriter
-	in  *rc4.Cipher
-	out *rc4.Cipher
+	rw       io.ReadWriter
+	in       *rc4.Cipher
+	out      *rc4.Cipher
+	writeBuf []byte
 }
 
 // New creates a new RC4 ReadWriter with the given keys.
@@ -49,6 +51,7 @@ func (r *ReadWriter) Read(p []byte) (int, error) {
 
 // Write implements io.Writer.
 func (r *ReadWriter) Write(p []byte) (int, error) {
-	r.out.XORKeyStream(p, p)
-	return r.rw.Write(p)
+	r.writeBuf = slices.Grow(r.writeBuf[:0], len(p))[:len(p)]
+	r.out.XORKeyStream(r.writeBuf, p)
+	return r.rw.Write(r.writeBuf)
 }

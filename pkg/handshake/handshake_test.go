@@ -20,7 +20,7 @@ func (rw *testReadWriter) Read(p []byte) (int, error) {
 }
 
 func (rw *testReadWriter) Write(p []byte) (int, error) {
-	rw.ch <- p
+	rw.ch <- bytes.Clone(p)
 	return len(p), nil
 }
 
