@@ -106,6 +106,35 @@ func h265FindParams(hvcc *mp4.HvcC) ([]byte, []byte, []byte, error) {
 	return vps, sps, pps, nil
 }
 
+// h264CodecFromAvcC builds the H264 codec of a configuration record, which
+// message.Video and message.VideoExSequenceStart guarantee to contain at
+// least one SPS and one PPS.
+func h264CodecFromAvcC(avcc *mp4.AVCDecoderConfiguration) *codecs.H264 {
+	c := &codecs.H264{
+		SPS: avcc.SequenceParameterSets[0].NALUnit,
+		PPS: avcc.PictureParameterSets[0].NALUnit,
+	}
+	for _, ps := range avcc.SequenceParameterSets[1:] {
+		c.ExtraSPS = append(c.ExtraSPS, ps.NALUnit)
+	}
+	for _, ps := range avcc.PictureParameterSets[1:] {
+		c.ExtraPPS = append(c.ExtraPPS, ps.NALUnit)
+	}
+	return c
+}
+
+// h264ParamSets returns every SPS, then every PPS, of a configuration record.
+func h264ParamSets(avcc *mp4.AVCDecoderConfiguration) [][]byte {
+	ret := make([][]byte, 0, len(avcc.SequenceParameterSets)+len(avcc.PictureParameterSets))
+	for _, ps := range avcc.SequenceParameterSets {
+		ret = append(ret, ps.NALUnit)
+	}
+	for _, ps := range avcc.PictureParameterSets {
+		ret = append(ret, ps.NALUnit)
+	}
+	return ret
+}
+
 func audioTrackFromData(msg *message.Audio) (*Track, error) {
 	switch msg.Codec {
 	case message.CodecMPEG1Audio:
@@ -182,10 +211,7 @@ func videoTrackFromSequenceStart(msg *message.VideoExSequenceStart) (*Track, err
 
 	case message.FourCCAVC:
 		// SPS, PPS are guaranteed to be present by message.VideoExSequenceStart
-		return &Track{Codec: &codecs.H264{
-			SPS: msg.AVCConfig.SequenceParameterSets[0].NALUnit,
-			PPS: msg.AVCConfig.PictureParameterSets[0].NALUnit,
-		}}, nil
+		return &Track{Codec: h264CodecFromAvcC(msg.AVCConfig)}, nil
 
 	default:
 		panic("should not happen")
@@ -410,10 +436,7 @@ func (r *Reader) readTracks() (map[uint8]*Track, map[uint8]*Track, error) {
 				case message.CodecH264:
 					if msg.AVCConfig != nil {
 						// SPS, PPS are guaranteed to be present by message.Video
-						videoTracks[0] = &Track{Codec: &codecs.H264{
-							SPS: msg.AVCConfig.SequenceParameterSets[0].NALUnit,
-							PPS: msg.AVCConfig.PictureParameterSets[0].NALUnit,
-						}}
+						videoTracks[0] = &Track{Codec: h264CodecFromAvcC(msg.AVCConfig)}
 					}
 
 				case message.CodecH265:
@@ -760,13 +783,9 @@ func (r *Reader) OnDataH264(track *Track, cb OnDataH26xFunc) {
 				flushPending()
 
 				if msg.AVCConfig != nil {
-					// SPS, PPS are guaranteed to be present by message.Video
-					au := [][]byte{
-						msg.AVCConfig.SequenceParameterSets[0].NALUnit,
-						msg.AVCConfig.PictureParameterSets[0].NALUnit,
-					}
-
-					cb(msg.DTS+msg.PTSDelta, msg.DTS, au)
+					// SPS, PPS are guaranteed to be present by message.Video.
+					// Every parameter set is passed on, not only the first ones.
+					cb(msg.DTS+msg.PTSDelta, msg.DTS, h264ParamSets(msg.AVCConfig))
 				}
 
 			case message.VideoPacketTypeAU:

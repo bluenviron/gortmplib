@@ -64,13 +64,21 @@ const (
 )
 
 func h264FindParams(avcc *mp4.AVCDecoderConfiguration) ([]byte, []byte, error) {
-	if len(avcc.SequenceParameterSets) > 1 || len(avcc.PictureParameterSets) > 1 {
-		return nil, nil, fmt.Errorf("multiple H264 parameters are not supported")
+	if len(avcc.SequenceParameterSets) == 0 || len(avcc.PictureParameterSets) == 0 {
+		return nil, nil, fmt.Errorf("H264 parameters not provided")
 	}
 
-	if len(avcc.SequenceParameterSets) == 0 || len(avcc.SequenceParameterSets[0].NALUnit) == 0 ||
-		len(avcc.PictureParameterSets) == 0 || len(avcc.PictureParameterSets[0].NALUnit) == 0 {
-		return nil, nil, fmt.Errorf("H264 parameters not provided")
+	// a configuration record may carry more than one SPS or PPS
+	// (e.g. Wowza sends two PPS); all of them must be non-empty.
+	for _, ps := range avcc.SequenceParameterSets {
+		if len(ps.NALUnit) == 0 {
+			return nil, nil, fmt.Errorf("H264 parameters not provided")
+		}
+	}
+	for _, ps := range avcc.PictureParameterSets {
+		if len(ps.NALUnit) == 0 {
+			return nil, nil, fmt.Errorf("H264 parameters not provided")
+		}
 	}
 
 	return avcc.SequenceParameterSets[0].NALUnit, avcc.PictureParameterSets[0].NALUnit, nil
@@ -143,7 +151,7 @@ type Video struct {
 
 	// only in case of PacketType = VideoPacketTypeConfig, Codec = CodecH264.
 	// Might be nil.
-	// When non-nil, guaranteed to contain non-empty SPS and PPS NALUs.
+	// When non-nil, guaranteed to contain at least one SPS and one PPS, all non-empty.
 	AVCConfig *mp4.AVCDecoderConfiguration
 
 	// only in case of PacketType = VideoPacketTypeAU.

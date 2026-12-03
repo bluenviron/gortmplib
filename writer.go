@@ -2,6 +2,7 @@ package gortmplib
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -125,14 +126,24 @@ func generateHvcC(vps, sps, pps []byte) (*mp4.HvcC, error) {
 	}, nil
 }
 
-func generateAvcC(sps, pps []byte) (*mp4.AVCDecoderConfiguration, error) {
+func generateAvcC(sps, pps []byte, extraSPS, extraPPS [][]byte) (*mp4.AVCDecoderConfiguration, error) {
+	// the configuration record has room for 31 SPS and 255 PPS
+	if len(extraSPS) > 30 || len(extraPPS) > 254 {
+		return nil, fmt.Errorf("too many H264 parameters")
+	}
+	for _, ps := range slices.Concat(extraSPS, extraPPS) {
+		if len(ps) == 0 {
+			return nil, fmt.Errorf("empty H264 parameter")
+		}
+	}
+
 	var psps h264.SPS
 	err := psps.Unmarshal(sps)
 	if err != nil {
 		return nil, err
 	}
 
-	return &mp4.AVCDecoderConfiguration{ // <avcc/>
+	avcc := &mp4.AVCDecoderConfiguration{ // <avcc/>
 		AnyTypeBox: mp4.AnyTypeBox{
 			Type: mp4.BoxTypeAvcC(),
 		},
@@ -157,7 +168,21 @@ func generateAvcC(sps, pps []byte) (*mp4.AVCDecoderConfiguration, error) {
 				NALUnit: pps,
 			},
 		},
-	}, nil
+	}
+
+	for _, ps := range extraSPS {
+		avcc.SequenceParameterSets = append(avcc.SequenceParameterSets,
+			mp4.AVCParameterSet{Length: uint16(len(ps)), NALUnit: ps})
+	}
+	avcc.NumOfSequenceParameterSets = uint8(len(avcc.SequenceParameterSets))
+
+	for _, ps := range extraPPS {
+		avcc.PictureParameterSets = append(avcc.PictureParameterSets,
+			mp4.AVCParameterSet{Length: uint16(len(ps)), NALUnit: ps})
+	}
+	avcc.NumOfPictureParameterSets = uint8(len(avcc.PictureParameterSets))
+
+	return avcc, nil
 }
 
 func audioRateRTMPToInt(v message.AudioRate) int {
@@ -442,13 +467,15 @@ func (w *Writer) writeTracks() error {
 
 		case *codecs.H264:
 			sps, pps := codec.SPS, codec.PPS
+			extraSPS, extraPPS := codec.ExtraSPS, codec.ExtraPPS
 			if sps == nil || pps == nil {
 				sps = h264DefaultSPS
 				pps = h264DefaultPPS
+				extraSPS, extraPPS = nil, nil
 			}
 
 			var avcc *mp4.AVCDecoderConfiguration
-			avcc, err = generateAvcC(sps, pps)
+			avcc, err = generateAvcC(sps, pps, extraSPS, extraPPS)
 			if err != nil {
 				return err
 			}
