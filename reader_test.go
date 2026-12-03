@@ -60,14 +60,14 @@ func boolToUint8(v bool) uint8 {
 	return 0
 }
 
-func generateAvcC(t *testing.T, sps, pps []byte) *mp4.AVCDecoderConfiguration {
+func generateAvcC(t *testing.T, sps, pps []byte, extraPPS ...[]byte) *mp4.AVCDecoderConfiguration {
 	t.Helper()
 
 	var psps h264.SPS
 	err := psps.Unmarshal(sps)
 	require.NoError(t, err)
 
-	return &mp4.AVCDecoderConfiguration{ // <avcc/>
+	avcc := &mp4.AVCDecoderConfiguration{ // <avcc/>
 		AnyTypeBox: mp4.AnyTypeBox{
 			Type: mp4.BoxTypeAvcC(),
 		},
@@ -93,6 +93,16 @@ func generateAvcC(t *testing.T, sps, pps []byte) *mp4.AVCDecoderConfiguration {
 			},
 		},
 	}
+
+	for _, p := range extraPPS {
+		avcc.PictureParameterSets = append(avcc.PictureParameterSets, mp4.AVCParameterSet{
+			Length:  uint16(len(p)),
+			NALUnit: p,
+		})
+	}
+	avcc.NumOfPictureParameterSets = uint8(len(avcc.PictureParameterSets))
+
+	return avcc
 }
 
 func generateHvcC(t *testing.T, vps, sps, pps []byte) *mp4.HvcC {
@@ -1902,6 +1912,20 @@ func TestReadTracksErrors(t *testing.T) {
 				},
 			},
 		},
+		{
+			"h264 config with an empty pps",
+			"unable to parse H264 config: H264 parameters not provided",
+			[]message.Message{
+				&message.Video{
+					ChunkStreamID:   message.VideoChunkStreamID,
+					MessageStreamID: 0x1000000,
+					Codec:           message.CodecH264,
+					FrameType:       message.VideoFrameTypeKeyFrame,
+					PacketType:      message.VideoPacketTypeConfig,
+					AVCConfig:       generateAvcC(t, testCodecH264.SPS, testCodecH264.PPS, []byte{}),
+				},
+			},
+		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			var buf bytes.Buffer
@@ -2288,6 +2312,112 @@ func TestReaderEmptyH264Config(t *testing.T) {
 	}
 
 	require.Equal(t, 2, receivedCount)
+}
+
+func TestReaderH264MultipleParameterSets(t *testing.T) {
+	pps2 := []byte{0x08, 0x09, 0x0a, 0x0b}
+	avcc := generateAvcC(t, testCodecH264.SPS, testCodecH264.PPS, pps2)
+
+	for _, ca := range []struct {
+		name     string
+		configAU bool // the configuration is passed to OnDataH264
+		messages []message.Message
+	}{
+		{
+			"video",
+			true,
+			[]message.Message{
+				&message.Video{
+					ChunkStreamID:   message.VideoChunkStreamID,
+					MessageStreamID: 0x1000000,
+					Codec:           message.CodecH264,
+					FrameType:       message.VideoFrameTypeKeyFrame,
+					PacketType:      message.VideoPacketTypeConfig,
+					AVCConfig:       avcc,
+				},
+				&message.Video{
+					ChunkStreamID:   message.VideoChunkStreamID,
+					DTS:             2 * time.Second,
+					MessageStreamID: 0x1000000,
+					Codec:           message.CodecH264,
+					FrameType:       message.VideoFrameTypeKeyFrame,
+					PacketType:      message.VideoPacketTypeAU,
+					AU:              []byte{0x00, 0x00, 0x00, 0x02, 0x09, 0xf0},
+				},
+			},
+		},
+		{
+			"video ex sequence start",
+			false,
+			[]message.Message{
+				&message.VideoExSequenceStart{
+					ChunkStreamID:   message.VideoChunkStreamID,
+					MessageStreamID: 0x1000000,
+					FrameType:       message.VideoFrameTypeKeyFrame,
+					FourCC:          message.FourCCAVC,
+					AVCConfig:       avcc,
+				},
+				&message.VideoExCodedFrames{
+					ChunkStreamID:   message.VideoChunkStreamID,
+					MessageStreamID: 0x1000000,
+					FrameType:       message.VideoFrameTypeKeyFrame,
+					FourCC:          message.FourCCAVC,
+					Payload:         []byte{0x00, 0x00, 0x00, 0x02, 0x09, 0xf0},
+				},
+				&message.VideoExCodedFrames{
+					ChunkStreamID:   message.VideoChunkStreamID,
+					DTS:             2 * time.Second,
+					MessageStreamID: 0x1000000,
+					FrameType:       message.VideoFrameTypeKeyFrame,
+					FourCC:          message.FourCCAVC,
+					Payload:         []byte{0x00, 0x00, 0x00, 0x02, 0x09, 0xf0},
+				},
+			},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			bc := bytecounter.NewReadWriter(&buf)
+			mrw := message.NewReadWriter(bc, bc, true)
+
+			for _, msg := range ca.messages {
+				err := mrw.Write(msg)
+				require.NoError(t, err)
+			}
+
+			c := &dummyConn{rw: &buf}
+			c.initialize()
+
+			r := &gortmplib.Reader{Conn: c}
+			err := r.Initialize()
+			require.NoError(t, err)
+
+			tracks := r.Tracks()
+			require.Equal(t, []*gortmplib.Track{{Codec: &codecs.H264{
+				SPS:      testCodecH264.SPS,
+				PPS:      testCodecH264.PPS,
+				ExtraPPS: [][]byte{pps2},
+			}}}, tracks)
+
+			var aus [][][]byte
+			r.OnDataH264(tracks[0], func(_ time.Duration, _ time.Duration, au [][]byte) {
+				aus = append(aus, au)
+			})
+
+			for {
+				err = r.Read()
+				if err != nil {
+					require.ErrorIs(t, err, io.EOF)
+					break
+				}
+			}
+
+			require.NotEmpty(t, aus)
+			if ca.configAU {
+				require.Equal(t, [][]byte{testCodecH264.SPS, testCodecH264.PPS, pps2}, aus[0])
+			}
+		})
+	}
 }
 
 func TestReaderCommandFramesAndEmptyAudio(t *testing.T) {
