@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net"
-	"net/url"
 	"testing"
 	"time"
 
@@ -83,12 +82,7 @@ func TestServerConn(t *testing.T) {
 					require.NoError(t, err2)
 				}
 
-				require.Equal(t, &url.URL{
-					Scheme:   "rtmp",
-					Host:     "127.0.0.1:9121",
-					Path:     "/stream",
-					RawQuery: "key=val",
-				}, conn.URL)
+				require.Equal(t, "rtmp://127.0.0.1:9121/stream?key=val", conn.URL2)
 				require.Equal(t, (ca == "publish"), conn.Publish)
 				require.Equal(t, "LNX 9,0,124,2", conn.FlashVer)
 
@@ -795,7 +789,7 @@ func TestServerConnURL(t *testing.T) {
 				err2 = conn.AcceptConn()
 				require.NoError(t, err2)
 
-				require.Equal(t, ca.expectedURL, conn.URL.String())
+				require.Equal(t, ca.expectedURL, conn.URL2)
 			}()
 
 			conn, err := net.Dial("tcp", "127.0.0.1:9121")
@@ -906,6 +900,92 @@ func TestServerConnURL(t *testing.T) {
 				Arguments: []any{
 					nil,
 					ca.streamKey,
+				},
+			})
+			require.NoError(t, err)
+
+			<-done
+		})
+	}
+}
+
+func TestServerConnInvalidURL(t *testing.T) {
+	for _, ca := range []struct {
+		name        string
+		tcurl       string
+		expectedErr string
+	}{
+		{
+			name:        "unsupported scheme",
+			tcurl:       "http://localhost:1935/app",
+			expectedErr: "unsupported scheme",
+		},
+		{
+			name:        "missing hostname",
+			tcurl:       "rtmp:///app",
+			expectedErr: "missing hostname",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:9121")
+			require.NoError(t, err)
+			defer ln.Close()
+
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				nconn, err2 := ln.Accept()
+				require.NoError(t, err2)
+				defer nconn.Close()
+
+				conn := &gortmplib.ServerConn{
+					RW: nconn,
+				}
+				err2 = conn.Initialize()
+				require.NoError(t, err2)
+
+				err2 = conn.AcceptConn()
+				require.EqualError(t, err2, ca.expectedErr)
+			}()
+
+			nconn, err := net.Dial("tcp", "127.0.0.1:9121")
+			require.NoError(t, err)
+			defer nconn.Close()
+			bc := bytecounter.NewReadWriter(nconn)
+
+			_, _, err = handshake.DoClient(bc, false, false)
+			require.NoError(t, err)
+
+			mrw := message.NewReadWriter(bc, bc, true)
+
+			err = mrw.Write(&message.CommandAMF0{
+				ChunkStreamID: 3,
+				Name:          "connect",
+				CommandID:     1,
+				Arguments: []any{
+					amf0.Object{
+						{Key: "app", Value: "app"},
+						{Key: "tcUrl", Value: ca.tcurl},
+					},
+				},
+			})
+			require.NoError(t, err)
+
+			for range 4 {
+				_, err = mrw.Read()
+				require.NoError(t, err)
+			}
+
+			err = mrw.Write(&message.CommandAMF0{
+				ChunkStreamID:   4,
+				MessageStreamID: 0x1000000,
+				Name:            "play",
+				CommandID:       0,
+				Arguments: []any{
+					nil,
+					"stream",
 				},
 			})
 			require.NoError(t, err)
