@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -233,11 +232,8 @@ func TestClientURL(t *testing.T) {
 				close(done)
 			}()
 
-			ur, err := url.Parse(ca.url)
-			require.NoError(t, err)
-
 			c := &gortmplib.Client{
-				URL: ur,
+				URL2: ca.url,
 			}
 			err = c.Initialize(context.Background())
 			require.NoError(t, err)
@@ -690,11 +686,8 @@ func TestClientReadPublish(t *testing.T) {
 				rawURL = "rtmp://127.0.0.1:9121/stream"
 			}
 
-			u, err := url.Parse(rawURL)
-			require.NoError(t, err)
-
 			c := &gortmplib.Client{
-				URL:     u,
+				URL2:    rawURL,
 				Publish: (ca == "publish"),
 			}
 			err = c.Initialize(context.Background())
@@ -828,11 +821,8 @@ func TestClientRTMPS(t *testing.T) {
 		require.NoError(t, err2)
 	}()
 
-	u, err := url.Parse("rtmps://localhost:1936/test")
-	require.NoError(t, err)
-
 	c := &gortmplib.Client{
-		URL:     u,
+		URL2:    "rtmps://localhost:1936/test",
 		Publish: true,
 		TLSConfig: &tls.Config{
 			InsecureSkipVerify: true,
@@ -863,19 +853,47 @@ func TestClientDefaultPort(t *testing.T) {
 		t.Run(ca.name, func(t *testing.T) {
 			var dialedAddr string
 
-			ur, err := url.Parse(ca.url)
-			require.NoError(t, err)
-
 			c := &gortmplib.Client{
-				URL: ur,
+				URL2: ca.url,
 				DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
 					dialedAddr = address
 					return nil, fmt.Errorf("dial intercepted")
 				},
 			}
-			err = c.Initialize(context.Background())
+			err := c.Initialize(context.Background())
 			require.Error(t, err)
 			require.Equal(t, ca.expectedAddr, dialedAddr)
+		})
+	}
+}
+
+func TestClientInvalidURL(t *testing.T) {
+	for _, ca := range []struct {
+		name        string
+		url         string
+		expectedErr string
+	}{
+		{
+			name:        "unsupported scheme",
+			url:         "http://localhost/app",
+			expectedErr: "unsupported scheme",
+		},
+		{
+			name:        "missing hostname",
+			url:         "rtmp:///app",
+			expectedErr: "missing hostname",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			c := &gortmplib.Client{
+				URL2: ca.url,
+				DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
+					t.Error("dial must not be called")
+					return nil, fmt.Errorf("unexpected dial")
+				},
+			}
+			err := c.Initialize(context.Background())
+			require.EqualError(t, err, ca.expectedErr)
 		})
 	}
 }

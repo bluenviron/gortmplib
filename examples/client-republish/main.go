@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"log"
-	"net/url"
 	"time"
 
 	"github.com/bluenviron/gortmplib"
@@ -18,16 +17,11 @@ import (
 
 func main() {
 	// URL format is rtmp://user:pass@host:port/path#streamKey
-	playURL, err := url.Parse("rtmp://127.0.0.1:1935/stream")
-	if err != nil {
-		panic(err)
-	}
-
 	player := &gortmplib.Client{
-		URL:     playURL,
+		URL2:    "rtmp://127.0.0.1:1935/stream",
 		Publish: false,
 	}
-	err = player.Initialize(context.Background())
+	err := player.Initialize(context.Background())
 	if err != nil {
 		panic(err)
 	}
@@ -46,13 +40,8 @@ func main() {
 	log.Printf("republishing %d tracks", len(reader.Tracks()))
 
 	// URL format is rtmp://user:pass@host:port/path#streamKey
-	publishURL, err := url.Parse("rtmp://127.0.0.1:1935/another-stream")
-	if err != nil {
-		panic(err)
-	}
-
 	publisher := &gortmplib.Client{
-		URL:     publishURL,
+		URL2:    "rtmp://127.0.0.1:1935/another-stream",
 		Publish: true,
 	}
 	err = publisher.Initialize(context.Background())

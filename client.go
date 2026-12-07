@@ -46,6 +46,24 @@ const (
 
 var errAuth = errors.New("auth")
 
+// stricter version of url.Parse, for security reasons.
+func rtmpParseURL(s string) (*url.URL, error) {
+	if !strings.HasPrefix(s, schemeRTMP+"://") && !strings.HasPrefix(s, schemeRTMPS+"://") {
+		return nil, fmt.Errorf("unsupported scheme")
+	}
+
+	u, err := url.Parse(s)
+	if err != nil {
+		return nil, err
+	}
+
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("missing hostname")
+	}
+
+	return u, nil
+}
+
 func fourCCToString(c message.FourCC) string {
 	return string([]byte{byte(c >> 24), byte(c >> 16), byte(c >> 8), byte(c)})
 }
@@ -152,7 +170,7 @@ type Client struct {
 	//
 	// URL of the RTMP server to connect to.
 	// Format is rtmp://user:pass@host:port/path#streamKey
-	URL *url.URL
+	URL2 string
 	// Whether to publish or play.
 	Publish bool
 
@@ -174,6 +192,10 @@ type Client struct {
 	// It defaults to nil.
 	DialTLSContext func(ctx context.Context, network string, addr string) (net.Conn, error)
 
+	// Deprecated: use URL2.
+	URL *url.URL
+
+	parsedURL     *url.URL
 	nconn         net.Conn
 	bc            *bytecounter.ReadWriter
 	mrw           *message.ReadWriter
@@ -188,14 +210,18 @@ func (c *Client) Initialize(ctx context.Context) error {
 		c.DialContext = (&net.Dialer{}).DialContext
 	}
 
-	switch c.URL.Scheme {
-	case schemeRTMP, schemeRTMPS:
-	default:
-		return fmt.Errorf("unsupported scheme: %s", c.URL.Scheme)
+	if c.URL != nil {
+		c.URL2 = c.URL.String()
+	}
+
+	var err error
+	c.parsedURL, err = rtmpParseURL(c.URL2)
+	if err != nil {
+		return err
 	}
 
 	for {
-		err := c.initialize2(ctx)
+		err = c.initialize2(ctx)
 		if errors.Is(err, errAuth) {
 			c.authState++
 			continue
@@ -205,17 +231,17 @@ func (c *Client) Initialize(ctx context.Context) error {
 }
 
 func (c *Client) initialize2(ctx context.Context) error {
-	address := c.URL.Host
+	address := c.parsedURL.Host
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		if strings.Contains(err.Error(), "missing port in address") {
-			switch c.URL.Scheme {
+			switch c.parsedURL.Scheme {
 			case schemeRTMP:
-				address = net.JoinHostPort(c.URL.Host, defaultRTMPPort)
-				host = c.URL.Host
+				address = net.JoinHostPort(c.parsedURL.Host, defaultRTMPPort)
+				host = c.parsedURL.Host
 			default: // RTMPS
-				address = net.JoinHostPort(c.URL.Host, defaultRTMPSPort)
-				host = c.URL.Host
+				address = net.JoinHostPort(c.parsedURL.Host, defaultRTMPSPort)
+				host = c.parsedURL.Host
 			}
 		} else {
 			return err
@@ -233,7 +259,7 @@ func (c *Client) initialize2(ctx context.Context) error {
 			return err
 		}
 
-		if c.URL.Scheme == schemeRTMPS {
+		if c.parsedURL.Scheme == schemeRTMPS {
 			// clone TLS config and fill ServerName if empty.
 			// this is the same behavior of http.Client.
 			// https://cs.opensource.google/go/go/+/master:src/net/http/transport.go;l=1754;drc=a4b534f5e42fe58d58c0ff0562d76680cedb0466
@@ -313,30 +339,30 @@ func (c *Client) initialize3() error {
 	}
 
 	cleanURL := &url.URL{
-		Scheme:      c.URL.Scheme,
-		Opaque:      c.URL.Opaque,
-		Host:        c.URL.Host,
-		Path:        c.URL.Path,
-		RawPath:     c.URL.RawPath,
-		OmitHost:    c.URL.OmitHost,
-		ForceQuery:  c.URL.ForceQuery,
-		RawQuery:    c.URL.RawQuery,
-		Fragment:    c.URL.Fragment,
-		RawFragment: c.URL.RawFragment,
+		Scheme:      c.parsedURL.Scheme,
+		Opaque:      c.parsedURL.Opaque,
+		Host:        c.parsedURL.Host,
+		Path:        c.parsedURL.Path,
+		RawPath:     c.parsedURL.RawPath,
+		OmitHost:    c.parsedURL.OmitHost,
+		ForceQuery:  c.parsedURL.ForceQuery,
+		RawQuery:    c.parsedURL.RawQuery,
+		Fragment:    c.parsedURL.Fragment,
+		RawFragment: c.parsedURL.RawFragment,
 	}
 
 	tcURL, app, streamKey := splitURL(cleanURL)
 
 	switch c.authState {
 	case 1:
-		user := c.URL.User.Username()
+		user := c.parsedURL.User.Username()
 
 		app += "?authmod=adobe&user=" + user
 		tcURL += "?authmod=adobe&user=" + user
 
 	case 2:
-		user := c.URL.User.Username()
-		pass, _ := c.URL.User.Password()
+		user := c.parsedURL.User.Username()
+		pass, _ := c.parsedURL.User.Password()
 
 		clientChallenge := strings.ReplaceAll(uuid.New().String(), "-", "")
 		response := authResponse(user, pass, c.authSalt, "", c.authChallenge, clientChallenge)
@@ -426,7 +452,7 @@ func (c *Client) initialize3() error {
 		}
 
 		if desc == "code=403 need auth; authmod=adobe" {
-			if c.URL.User == nil {
+			if c.parsedURL.User == nil {
 				return fmt.Errorf("credentials are required")
 			}
 
