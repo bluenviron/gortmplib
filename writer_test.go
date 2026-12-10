@@ -1111,3 +1111,68 @@ func TestWriterH265ConfigFFmpeg(t *testing.T) {
 		})
 	}
 }
+
+func TestWriterH264MultipleParameterSets(t *testing.T) {
+	codec := &codecs.H264{
+		SPS:      testCodecH264.SPS,
+		PPS:      testCodecH264.PPS,
+		ExtraPPS: [][]byte{{0x08, 0x09, 0x0a, 0x0b}},
+	}
+
+	var input bytes.Buffer
+	var output bytes.Buffer
+	c := &dummyConn{
+		rw: &readWriter{
+			Reader: &input,
+			Writer: &output,
+		},
+	}
+	c.initialize()
+
+	w := &gortmplib.Writer{
+		Conn:   c,
+		Tracks: []*gortmplib.Track{{Codec: codec}},
+	}
+	err := w.Initialize()
+	require.NoError(t, err)
+
+	for _, dts := range []time.Duration{0, 2 * time.Second} {
+		err = w.WriteH264(w.Tracks[0], dts, dts, [][]byte{{0x65, 0x88, 0x84, 0x00}})
+		require.NoError(t, err)
+	}
+
+	rc := &dummyConn{rw: &output}
+	rc.initialize()
+
+	r := &gortmplib.Reader{Conn: rc}
+	err = r.Initialize()
+	require.NoError(t, err)
+	require.Equal(t, []*gortmplib.Track{{Codec: codec}}, r.Tracks())
+}
+
+func TestWriterH264InvalidParameterSets(t *testing.T) {
+	for _, ca := range []struct {
+		name     string
+		extraPPS [][]byte
+		errMsg   string
+	}{
+		{"empty", [][]byte{{}}, "empty H264 parameter"},
+		{"too many", make([][]byte, 255), "too many H264 parameters"},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			c := &dummyConn{rw: &bytes.Buffer{}}
+			c.initialize()
+
+			w := &gortmplib.Writer{
+				Conn: c,
+				Tracks: []*gortmplib.Track{{Codec: &codecs.H264{
+					SPS:      testCodecH264.SPS,
+					PPS:      testCodecH264.PPS,
+					ExtraPPS: ca.extraPPS,
+				}}},
+			}
+			err := w.Initialize()
+			require.EqualError(t, err, ca.errMsg)
+		})
+	}
+}

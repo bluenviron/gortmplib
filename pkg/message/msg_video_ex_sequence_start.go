@@ -27,7 +27,7 @@ type VideoExSequenceStart struct {
 	HEVCConfig *mp4.HvcC
 
 	// only in case of FourCC = FourCCAVC.
-	// Guaranteed to contain non-empty SPS and PPS NALUs.
+	// Guaranteed to contain at least one SPS and one PPS, all non-empty.
 	AVCConfig *mp4.AVCDecoderConfiguration
 }
 
