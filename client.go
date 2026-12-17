@@ -8,6 +8,7 @@ package gortmplib
 import (
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -65,7 +66,9 @@ func rtmpParseURL(s string) (*url.URL, error) {
 }
 
 func fourCCToString(c message.FourCC) string {
-	return string([]byte{byte(c >> 24), byte(c >> 16), byte(c >> 8), byte(c)})
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], uint32(c))
+	return string(buf[:])
 }
 
 func resultIsOK1(res *message.CommandAMF0) bool {

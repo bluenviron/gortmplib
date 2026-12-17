@@ -1,6 +1,7 @@
 package message //nolint:dupl
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/bluenviron/gortmplib/pkg/rawmessage"
@@ -16,7 +17,7 @@ func (m *UserControlStreamEOF) unmarshal(raw *rawmessage.Message) error {
 		return fmt.Errorf("invalid body size")
 	}
 
-	m.StreamID = uint32(raw.Body[2])<<24 | uint32(raw.Body[3])<<16 | uint32(raw.Body[4])<<8 | uint32(raw.Body[5])
+	m.StreamID = binary.BigEndian.Uint32(raw.Body[2:])
 
 	return nil
 }
@@ -24,12 +25,8 @@ func (m *UserControlStreamEOF) unmarshal(raw *rawmessage.Message) error {
 func (m UserControlStreamEOF) marshal() (*rawmessage.Message, error) {
 	buf := make([]byte, 6)
 
-	buf[0] = byte(UserControlTypeStreamEOF >> 8)
-	buf[1] = byte(UserControlTypeStreamEOF)
-	buf[2] = byte(m.StreamID >> 24)
-	buf[3] = byte(m.StreamID >> 16)
-	buf[4] = byte(m.StreamID >> 8)
-	buf[5] = byte(m.StreamID)
+	binary.BigEndian.PutUint16(buf, uint16(UserControlTypeStreamEOF))
+	binary.BigEndian.PutUint32(buf[2:], m.StreamID)
 
 	return &rawmessage.Message{
 		ChunkStreamID: ControlChunkStreamID,

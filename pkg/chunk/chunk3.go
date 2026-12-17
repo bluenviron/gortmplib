@@ -1,6 +1,7 @@
 package chunk
 
 import (
+	"encoding/binary"
 	"io"
 )
 
@@ -37,7 +38,7 @@ func (c *Chunk3) Read(r io.Reader, bodyLen uint32, hasExtendedTimestamp bool) er
 		if err != nil {
 			return err
 		}
-		c.ExtendedTimestamp = uint32(header[0])<<24 | uint32(header[1])<<16 | uint32(header[2])<<8 | uint32(header[3])
+		c.ExtendedTimestamp = binary.BigEndian.Uint32(header)
 	}
 
 	c.Body = make([]byte, bodyLen)
@@ -60,10 +61,7 @@ func (c Chunk3) MarshalHeaderTo(buf []byte, hasExtendedTimestamp bool) int {
 	buf[0] = 3<<6 | c.ChunkStreamID
 
 	if hasExtendedTimestamp {
-		buf[1] = byte(c.ExtendedTimestamp >> 24)
-		buf[2] = byte(c.ExtendedTimestamp >> 16)
-		buf[3] = byte(c.ExtendedTimestamp >> 8)
-		buf[4] = byte(c.ExtendedTimestamp)
+		binary.BigEndian.PutUint32(buf[1:], c.ExtendedTimestamp)
 		return 5
 	}
 

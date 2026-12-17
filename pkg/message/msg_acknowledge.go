@@ -1,6 +1,7 @@
 package message //nolint:dupl
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/bluenviron/gortmplib/pkg/rawmessage"
@@ -16,7 +17,7 @@ func (m *Acknowledge) unmarshal(raw *rawmessage.Message) error {
 		return fmt.Errorf("unexpected body size")
 	}
 
-	m.Value = uint32(raw.Body[0])<<24 | uint32(raw.Body[1])<<16 | uint32(raw.Body[2])<<8 | uint32(raw.Body[3])
+	m.Value = binary.BigEndian.Uint32(raw.Body)
 
 	return nil
 }
@@ -24,10 +25,7 @@ func (m *Acknowledge) unmarshal(raw *rawmessage.Message) error {
 func (m *Acknowledge) marshal() (*rawmessage.Message, error) {
 	buf := make([]byte, 4)
 
-	buf[0] = byte(m.Value >> 24)
-	buf[1] = byte(m.Value >> 16)
-	buf[2] = byte(m.Value >> 8)
-	buf[3] = byte(m.Value)
+	binary.BigEndian.PutUint32(buf, m.Value)
 
 	return &rawmessage.Message{
 		ChunkStreamID: ControlChunkStreamID,

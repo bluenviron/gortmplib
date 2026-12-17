@@ -2,6 +2,7 @@ package handshake
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 )
@@ -37,8 +38,8 @@ func (c *C2S2) Read(r io.Reader) error {
 		return err
 	}
 
-	c.Time = uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
-	c.Time2 = uint32(buf[4])<<24 | uint32(buf[5])<<16 | uint32(buf[6])<<8 | uint32(buf[7])
+	c.Time = binary.BigEndian.Uint32(buf)
+	c.Time2 = binary.BigEndian.Uint32(buf[4:])
 	c.Data = buf[8:]
 
 	return nil
@@ -47,14 +48,8 @@ func (c *C2S2) Read(r io.Reader) error {
 func (c C2S2) computeDigest(isS2 bool, prevDigest []byte) []byte {
 	// hash entire message except digest
 	msg := make([]byte, c2s2Size-digestLength)
-	msg[0] = byte(c.Time >> 24)
-	msg[1] = byte(c.Time >> 16)
-	msg[2] = byte(c.Time >> 8)
-	msg[3] = byte(c.Time)
-	msg[4] = byte(c.Time2 >> 24)
-	msg[5] = byte(c.Time2 >> 16)
-	msg[6] = byte(c.Time2 >> 8)
-	msg[7] = byte(c.Time2)
+	binary.BigEndian.PutUint32(msg, c.Time)
+	binary.BigEndian.PutUint32(msg[4:], c.Time2)
 	copy(msg[8:], c.Data[:c2s2DigestPos])
 
 	var key []byte
@@ -99,14 +94,8 @@ func (c *C2S2) fill(isS2 bool, prevDigest []byte, randRead func([]byte) (int, er
 func (c C2S2) Write(w io.Writer) error {
 	buf := make([]byte, c2s2Size)
 
-	buf[0] = byte(c.Time >> 24)
-	buf[1] = byte(c.Time >> 16)
-	buf[2] = byte(c.Time >> 8)
-	buf[3] = byte(c.Time)
-	buf[4] = byte(c.Time2 >> 24)
-	buf[5] = byte(c.Time2 >> 16)
-	buf[6] = byte(c.Time2 >> 8)
-	buf[7] = byte(c.Time2)
+	binary.BigEndian.PutUint32(buf, c.Time)
+	binary.BigEndian.PutUint32(buf[4:], c.Time2)
 	copy(buf[8:], c.Data)
 
 	_, err := w.Write(buf)

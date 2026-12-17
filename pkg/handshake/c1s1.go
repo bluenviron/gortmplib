@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io"
 )
@@ -49,8 +50,8 @@ func (c *C1S1) Read(r io.Reader) error {
 		return err
 	}
 
-	c.Time = uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
-	c.Version = uint32(buf[4])<<24 | uint32(buf[5])<<16 | uint32(buf[6])<<8 | uint32(buf[7])
+	c.Time = binary.BigEndian.Uint32(buf)
+	c.Version = binary.BigEndian.Uint32(buf[4:])
 	c.Data = buf[8:]
 
 	return nil
@@ -79,14 +80,8 @@ func (c C1S1) digestPos2() int {
 func (c C1S1) computeDigest(digestPos int, isS1 bool) []byte {
 	// hash entire message except digest
 	msg := make([]byte, c1s1Size-digestLength)
-	msg[0] = byte(c.Time >> 24)
-	msg[1] = byte(c.Time >> 16)
-	msg[2] = byte(c.Time >> 8)
-	msg[3] = byte(c.Time)
-	msg[4] = byte(c.Version >> 24)
-	msg[5] = byte(c.Version >> 16)
-	msg[6] = byte(c.Version >> 8)
-	msg[7] = byte(c.Version)
+	binary.BigEndian.PutUint32(msg, c.Time)
+	binary.BigEndian.PutUint32(msg[4:], c.Version)
 	copy(msg[8:], c.Data[:digestPos])
 	copy(msg[8+digestPos:], c.Data[digestPos+digestLength:])
 
@@ -173,14 +168,8 @@ func (c *C1S1) fill(isS1 bool, publicKey []byte, randRead func([]byte) (int, err
 func (c C1S1) Write(w io.Writer) error {
 	buf := make([]byte, c1s1Size)
 
-	buf[0] = byte(c.Time >> 24)
-	buf[1] = byte(c.Time >> 16)
-	buf[2] = byte(c.Time >> 8)
-	buf[3] = byte(c.Time)
-	buf[4] = byte(c.Version >> 24)
-	buf[5] = byte(c.Version >> 16)
-	buf[6] = byte(c.Version >> 8)
-	buf[7] = byte(c.Version)
+	binary.BigEndian.PutUint32(buf, c.Time)
+	binary.BigEndian.PutUint32(buf[4:], c.Version)
 	copy(buf[8:], c.Data)
 
 	_, err := w.Write(buf)
