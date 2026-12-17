@@ -1,8 +1,21 @@
 package chunk
 
 import (
+	"encoding/binary"
 	"io"
 )
+
+func bigEndianUint24(buf []byte) uint32 {
+	_ = buf[2] // bounds check hint
+	return uint32(buf[0])<<16 | uint32(buf[1])<<8 | uint32(buf[2])
+}
+
+func bigEndianPutUint24(buf []byte, v uint32) {
+	_ = buf[2] // bounds check hint
+	buf[0] = byte(v >> 16)
+	buf[1] = byte(v >> 8)
+	buf[2] = byte(v)
+}
 
 // Chunk0 is a type 0 chunk.
 // This type MUST be used at
@@ -31,10 +44,10 @@ func (c *Chunk0) Read(r io.Reader, maxBodyLen uint32, _ bool) error {
 	}
 
 	c.ChunkStreamID = header[0] & 0x3F
-	c.Timestamp = uint32(header[1])<<16 | uint32(header[2])<<8 | uint32(header[3])
-	c.BodyLen = uint32(header[4])<<16 | uint32(header[5])<<8 | uint32(header[6])
+	c.Timestamp = bigEndianUint24(header[1:])
+	c.BodyLen = bigEndianUint24(header[4:])
 	c.Type = header[7]
-	c.MessageStreamID = uint32(header[8])<<24 | uint32(header[9])<<16 | uint32(header[10])<<8 | uint32(header[11])
+	c.MessageStreamID = binary.BigEndian.Uint32(header[8:])
 
 	if c.Timestamp >= 0xFFFFFF {
 		_, err = io.ReadFull(r, header[:4])
@@ -42,7 +55,7 @@ func (c *Chunk0) Read(r io.Reader, maxBodyLen uint32, _ bool) error {
 			return err
 		}
 
-		c.Timestamp = uint32(header[0])<<24 | uint32(header[1])<<16 | uint32(header[2])<<8 | uint32(header[3])
+		c.Timestamp = binary.BigEndian.Uint32(header)
 	}
 
 	chunkBodyLen := min(c.BodyLen, maxBodyLen)
@@ -65,29 +78,17 @@ func (c Chunk0) marshalSize() int {
 // It returns the number of bytes written.
 func (c Chunk0) MarshalHeaderTo(buf []byte, _ bool) int {
 	buf[0] = c.ChunkStreamID
-	buf[4] = byte(c.BodyLen >> 16)
-	buf[5] = byte(c.BodyLen >> 8)
-	buf[6] = byte(c.BodyLen)
+	bigEndianPutUint24(buf[4:], c.BodyLen)
 	buf[7] = c.Type
-	buf[8] = byte(c.MessageStreamID >> 24)
-	buf[9] = byte(c.MessageStreamID >> 16)
-	buf[10] = byte(c.MessageStreamID >> 8)
-	buf[11] = byte(c.MessageStreamID)
+	binary.BigEndian.PutUint32(buf[8:], c.MessageStreamID)
 
 	if c.Timestamp >= 0xFFFFFF {
-		buf[1] = 0xFF
-		buf[2] = 0xFF
-		buf[3] = 0xFF
-		buf[12] = byte(c.Timestamp >> 24)
-		buf[13] = byte(c.Timestamp >> 16)
-		buf[14] = byte(c.Timestamp >> 8)
-		buf[15] = byte(c.Timestamp)
+		bigEndianPutUint24(buf[1:], 0xFFFFFF)
+		binary.BigEndian.PutUint32(buf[12:], c.Timestamp)
 		return 16
 	}
 
-	buf[1] = byte(c.Timestamp >> 16)
-	buf[2] = byte(c.Timestamp >> 8)
-	buf[3] = byte(c.Timestamp)
+	bigEndianPutUint24(buf[1:], c.Timestamp)
 	return 12
 }
 

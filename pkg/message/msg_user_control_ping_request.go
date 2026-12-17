@@ -1,6 +1,7 @@
 package message //nolint:dupl
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/bluenviron/gortmplib/pkg/rawmessage"
@@ -16,7 +17,7 @@ func (m *UserControlPingRequest) unmarshal(raw *rawmessage.Message) error {
 		return fmt.Errorf("invalid body size")
 	}
 
-	m.ServerTime = uint32(raw.Body[2])<<24 | uint32(raw.Body[3])<<16 | uint32(raw.Body[4])<<8 | uint32(raw.Body[5])
+	m.ServerTime = binary.BigEndian.Uint32(raw.Body[2:])
 
 	return nil
 }
@@ -24,12 +25,8 @@ func (m *UserControlPingRequest) unmarshal(raw *rawmessage.Message) error {
 func (m UserControlPingRequest) marshal() (*rawmessage.Message, error) {
 	buf := make([]byte, 6)
 
-	buf[0] = byte(UserControlTypePingRequest >> 8)
-	buf[1] = byte(UserControlTypePingRequest)
-	buf[2] = byte(m.ServerTime >> 24)
-	buf[3] = byte(m.ServerTime >> 16)
-	buf[4] = byte(m.ServerTime >> 8)
-	buf[5] = byte(m.ServerTime)
+	binary.BigEndian.PutUint16(buf, uint16(UserControlTypePingRequest))
+	binary.BigEndian.PutUint32(buf[2:], m.ServerTime)
 
 	return &rawmessage.Message{
 		ChunkStreamID: ControlChunkStreamID,

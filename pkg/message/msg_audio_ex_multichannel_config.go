@@ -1,6 +1,7 @@
 package message
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/bluenviron/gortmplib/pkg/rawmessage"
@@ -35,7 +36,7 @@ func (m *AudioExMultichannelConfig) unmarshal(raw *rawmessage.Message) error {
 	m.ChunkStreamID = raw.ChunkStreamID
 	m.MessageStreamID = raw.MessageStreamID
 
-	m.FourCC = FourCC(raw.Body[1])<<24 | FourCC(raw.Body[2])<<16 | FourCC(raw.Body[3])<<8 | FourCC(raw.Body[4])
+	m.FourCC = FourCC(binary.BigEndian.Uint32(raw.Body[1:]))
 	switch m.FourCC {
 	case FourCCOpus, FourCCAC3, FourCCMP4A, FourCCMP3, FourCCFLAC:
 	default:
@@ -56,8 +57,7 @@ func (m *AudioExMultichannelConfig) unmarshal(raw *rawmessage.Message) error {
 		if len(raw.Body) != 11 {
 			return fmt.Errorf("invalid AudioExMultichannelConfig size")
 		}
-		m.AudioChannelFlags = uint32(raw.Body[7])<<24 | uint32(raw.Body[8])<<16 |
-			uint32(raw.Body[9])<<8 | uint32(raw.Body[10])
+		m.AudioChannelFlags = binary.BigEndian.Uint32(raw.Body[7:])
 
 	case AudioExChannelOrderUnspecified:
 		if len(raw.Body) != 7 {
@@ -79,21 +79,13 @@ func (m AudioExMultichannelConfig) marshal() (*rawmessage.Message, error) {
 		addBody = []byte{m.AudioChannelMapping}
 
 	case AudioExChannelOrderNative:
-		addBody = []byte{
-			byte(m.AudioChannelFlags >> 24),
-			byte(m.AudioChannelFlags >> 16),
-			byte(m.AudioChannelFlags >> 8),
-			byte(m.AudioChannelFlags),
-		}
+		addBody = binary.BigEndian.AppendUint32(nil, m.AudioChannelFlags)
 	}
 
 	body := make([]byte, 7+len(addBody))
 
 	body[0] = (9 << 4) | byte(AudioExTypeMultichannelConfig)
-	body[1] = uint8(m.FourCC >> 24)
-	body[2] = uint8(m.FourCC >> 16)
-	body[3] = uint8(m.FourCC >> 8)
-	body[4] = uint8(m.FourCC)
+	binary.BigEndian.PutUint32(body[1:], uint32(m.FourCC))
 	body[5] = uint8(m.AudioChannelOrder)
 	body[6] = m.ChannelCount
 	copy(body[7:], addBody)

@@ -1,6 +1,7 @@
 package message
 
 import (
+	"encoding/binary"
 	"fmt"
 	"time"
 
@@ -25,7 +26,7 @@ func (m *AudioExCodedFrames) unmarshal(raw *rawmessage.Message) error {
 	m.DTS = raw.Timestamp
 	m.MessageStreamID = raw.MessageStreamID
 
-	m.FourCC = FourCC(raw.Body[1])<<24 | FourCC(raw.Body[2])<<16 | FourCC(raw.Body[3])<<8 | FourCC(raw.Body[4])
+	m.FourCC = FourCC(binary.BigEndian.Uint32(raw.Body[1:]))
 	switch m.FourCC {
 	case FourCCOpus, FourCCAC3, FourCCMP4A, FourCCMP3, FourCCFLAC:
 	default:
@@ -45,10 +46,7 @@ func (m AudioExCodedFrames) marshal() (*rawmessage.Message, error) {
 	body := make([]byte, m.marshalBodySize())
 
 	body[0] = (9 << 4) | byte(AudioExTypeCodedFrames)
-	body[1] = uint8(m.FourCC >> 24)
-	body[2] = uint8(m.FourCC >> 16)
-	body[3] = uint8(m.FourCC >> 8)
-	body[4] = uint8(m.FourCC)
+	binary.BigEndian.PutUint32(body[1:], uint32(m.FourCC))
 	copy(body[5:], m.Payload)
 
 	return &rawmessage.Message{

@@ -2,6 +2,7 @@ package message
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 
 	"github.com/abema/go-mp4"
@@ -43,7 +44,7 @@ func (m *VideoExSequenceStart) unmarshal(raw *rawmessage.Message) error {
 		return fmt.Errorf("video command frames in extended messages are not supported")
 	}
 
-	m.FourCC = FourCC(raw.Body[1])<<24 | FourCC(raw.Body[2])<<16 | FourCC(raw.Body[3])<<8 | FourCC(raw.Body[4])
+	m.FourCC = FourCC(binary.BigEndian.Uint32(raw.Body[1:]))
 	switch m.FourCC {
 	case FourCCAV1:
 		m.AV1Config = &mp4.Av1C{}
@@ -137,10 +138,7 @@ func (m VideoExSequenceStart) marshal() (*rawmessage.Message, error) {
 	}
 
 	body[0] = 0b10000000 | byte(frameType&0b111)<<4 | byte(VideoExTypeSequenceStart)
-	body[1] = uint8(m.FourCC >> 24)
-	body[2] = uint8(m.FourCC >> 16)
-	body[3] = uint8(m.FourCC >> 8)
-	body[4] = uint8(m.FourCC)
+	binary.BigEndian.PutUint32(body[1:], uint32(m.FourCC))
 	copy(body[5:], addBody)
 
 	return &rawmessage.Message{

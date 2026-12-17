@@ -2,6 +2,7 @@
 package amf0
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -78,8 +79,7 @@ func unmarshal(buf []byte, depth int) (any, []byte, error) {
 			return nil, nil, errBufferTooShort
 		}
 
-		return math.Float64frombits(uint64(buf[0])<<56 | uint64(buf[1])<<48 | uint64(buf[2])<<40 | uint64(buf[3])<<32 |
-			uint64(buf[4])<<24 | uint64(buf[5])<<16 | uint64(buf[6])<<8 | uint64(buf[7])), buf[8:], nil
+		return math.Float64frombits(binary.BigEndian.Uint64(buf)), buf[8:], nil
 
 	case markerBoolean:
 		if len(buf) < 1 {
@@ -93,7 +93,7 @@ func unmarshal(buf []byte, depth int) (any, []byte, error) {
 			return nil, nil, errBufferTooShort
 		}
 
-		le := uint16(buf[0])<<8 | uint16(buf[1])
+		le := binary.BigEndian.Uint16(buf)
 		buf = buf[2:]
 
 		if len(buf) < int(le) {
@@ -120,7 +120,7 @@ func unmarshal(buf []byte, depth int) (any, []byte, error) {
 				return nil, nil, errBufferTooShort
 			}
 
-			keyLen := uint16(buf[0])<<8 | uint16(buf[1])
+			keyLen := binary.BigEndian.Uint16(buf)
 			buf = buf[2:]
 
 			if keyLen == 0 {
@@ -169,7 +169,7 @@ func unmarshal(buf []byte, depth int) (any, []byte, error) {
 				return nil, nil, errBufferTooShort
 			}
 
-			keyLen := uint16(buf[0])<<8 | uint16(buf[1])
+			keyLen := binary.BigEndian.Uint16(buf)
 			buf = buf[2:]
 
 			if keyLen == 0 {
@@ -221,7 +221,7 @@ func unmarshal(buf []byte, depth int) (any, []byte, error) {
 			return nil, nil, errBufferTooShort
 		}
 
-		arrayCount := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+		arrayCount := binary.BigEndian.Uint32(buf)
 		buf = buf[4:]
 
 		out := StrictArray{}
@@ -358,16 +358,8 @@ func marshalSizeItem(item any) (int, error) {
 func marshalItem(item any, buf []byte) int {
 	switch item := item.(type) {
 	case float64:
-		v := math.Float64bits(item)
 		buf[0] = markerNumber
-		buf[1] = byte(v >> 56)
-		buf[2] = byte(v >> 48)
-		buf[3] = byte(v >> 40)
-		buf[4] = byte(v >> 32)
-		buf[5] = byte(v >> 24)
-		buf[6] = byte(v >> 16)
-		buf[7] = byte(v >> 8)
-		buf[8] = byte(v)
+		binary.BigEndian.PutUint64(buf[1:], math.Float64bits(item))
 		return 9
 
 	case bool:
@@ -380,32 +372,26 @@ func marshalItem(item any, buf []byte) int {
 	case string:
 		le := len(item)
 		buf[0] = markerString
-		buf[1] = byte(le >> 8)
-		buf[2] = byte(le)
+		binary.BigEndian.PutUint16(buf[1:], uint16(le))
 		copy(buf[3:], item)
 		return 3 + le
 
 	case ECMAArray:
 		le := len(item)
 		buf[0] = markerECMAArray
-		buf[1] = byte(le >> 24)
-		buf[2] = byte(le >> 16)
-		buf[3] = byte(le >> 8)
-		buf[4] = byte(le)
+		binary.BigEndian.PutUint32(buf[1:], uint32(le))
 		n := 5
 
 		for _, entry := range item {
 			le = len(entry.Key)
-			buf[n] = byte(le >> 8)
-			buf[n+1] = byte(le)
+			binary.BigEndian.PutUint16(buf[n:], uint16(le))
 			copy(buf[n+2:], entry.Key)
 			n += 2 + le
 
 			n += marshalItem(entry.Value, buf[n:])
 		}
 
-		buf[n] = 0
-		buf[n+1] = 0
+		binary.BigEndian.PutUint16(buf[n:], 0)
 		buf[n+2] = markerObjectEnd
 
 		return n + 3
@@ -416,16 +402,14 @@ func marshalItem(item any, buf []byte) int {
 
 		for _, entry := range item {
 			le := len(entry.Key)
-			buf[n] = byte(le >> 8)
-			buf[n+1] = byte(le)
+			binary.BigEndian.PutUint16(buf[n:], uint16(le))
 			copy(buf[n+2:], entry.Key)
 			n += 2 + le
 
 			n += marshalItem(entry.Value, buf[n:])
 		}
 
-		buf[n] = 0
-		buf[n+1] = 0
+		binary.BigEndian.PutUint16(buf[n:], 0)
 		buf[n+2] = markerObjectEnd
 
 		return n + 3
@@ -437,10 +421,7 @@ func marshalItem(item any, buf []byte) int {
 	case StrictArray:
 		le := len(item)
 		buf[0] = markerStrictArray
-		buf[1] = byte(le >> 24)
-		buf[2] = byte(le >> 16)
-		buf[3] = byte(le >> 8)
-		buf[4] = byte(le)
+		binary.BigEndian.PutUint32(buf[1:], uint32(le))
 		n := 5
 
 		for _, entry := range item {

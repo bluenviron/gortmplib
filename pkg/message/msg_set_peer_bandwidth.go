@@ -1,6 +1,7 @@
 package message //nolint:dupl
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/bluenviron/gortmplib/pkg/rawmessage"
@@ -17,7 +18,7 @@ func (m *SetPeerBandwidth) unmarshal(raw *rawmessage.Message) error {
 		return fmt.Errorf("invalid body size")
 	}
 
-	m.Value = uint32(raw.Body[0])<<24 | uint32(raw.Body[1])<<16 | uint32(raw.Body[2])<<8 | uint32(raw.Body[3])
+	m.Value = binary.BigEndian.Uint32(raw.Body)
 	m.Type = raw.Body[4]
 
 	return nil
@@ -26,10 +27,7 @@ func (m *SetPeerBandwidth) unmarshal(raw *rawmessage.Message) error {
 func (m *SetPeerBandwidth) marshal() (*rawmessage.Message, error) {
 	buf := make([]byte, 5)
 
-	buf[0] = byte(m.Value >> 24)
-	buf[1] = byte(m.Value >> 16)
-	buf[2] = byte(m.Value >> 8)
-	buf[3] = byte(m.Value)
+	binary.BigEndian.PutUint32(buf, m.Value)
 	buf[4] = m.Type
 
 	return &rawmessage.Message{

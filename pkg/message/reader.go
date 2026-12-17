@@ -1,6 +1,7 @@
 package message
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 
@@ -30,7 +31,7 @@ func allocateMessage(raw *rawmessage.Message) (Message, error) {
 			return nil, fmt.Errorf("not enough bytes")
 		}
 
-		userControlType := UserControlType(uint16(raw.Body[0])<<8 | uint16(raw.Body[1]))
+		userControlType := UserControlType(binary.BigEndian.Uint16(raw.Body))
 
 		switch userControlType {
 		case UserControlTypeStreamBegin:
