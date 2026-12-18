@@ -17,12 +17,7 @@ type Chunk3 struct {
 	Body              []byte
 }
 
-// GetBody returns the chunk body.
-func (c Chunk3) GetBody() []byte {
-	return c.Body
-}
-
-// Read reads the chunk.
+// Read implements Chunk.
 func (c *Chunk3) Read(r io.Reader, bodyLen uint32, hasExtendedTimestamp bool) error {
 	header := make([]byte, 4)
 	_, err := io.ReadFull(r, header[:1])
@@ -54,10 +49,7 @@ func (c Chunk3) marshalSize(hasExtendedTimestamp bool) int {
 	return n
 }
 
-// MarshalHeaderTo writes the chunk header, that is the chunk without its body, into buf.
-// buf must be large enough to contain the header (5 bytes are always enough).
-// It returns the number of bytes written.
-func (c Chunk3) MarshalHeaderTo(buf []byte, hasExtendedTimestamp bool) int {
+func (c Chunk3) marshalHeaderTo(buf []byte, hasExtendedTimestamp bool) int {
 	buf[0] = 3<<6 | c.ChunkStreamID
 
 	if hasExtendedTimestamp {
@@ -68,12 +60,36 @@ func (c Chunk3) MarshalHeaderTo(buf []byte, hasExtendedTimestamp bool) int {
 	return 1
 }
 
-// Marshal writes the chunk.
+// Write implements Chunk.
+func (c Chunk3) Write(w io.Writer, scratch []byte, hasExtendedTimestamp bool) error {
+	n := c.marshalHeaderTo(scratch, hasExtendedTimestamp)
+	if _, err := w.Write(scratch[:n]); err != nil {
+		return err
+	}
+	_, err := w.Write(c.Body)
+	return err
+}
+
+// GetBody returns the chunk body.
+//
+// Deprecated: use the concrete chunk's Body field instead.
+func (c Chunk3) GetBody() []byte {
+	return c.Body
+}
+
+// MarshalHeaderTo implements Chunk.
+//
+// Deprecated: use Write instead.
+func (c Chunk3) MarshalHeaderTo(buf []byte, hasExtendedTimestamp bool) int {
+	return c.marshalHeaderTo(buf, hasExtendedTimestamp)
+}
+
+// Marshal implements Chunk.
 //
 // Deprecated: not used anymore.
 func (c Chunk3) Marshal(hasExtendedTimestamp bool) ([]byte, error) {
 	buf := make([]byte, c.marshalSize(hasExtendedTimestamp))
-	n := c.MarshalHeaderTo(buf, hasExtendedTimestamp)
+	n := c.marshalHeaderTo(buf, hasExtendedTimestamp)
 	copy(buf[n:], c.Body)
 	return buf, nil
 }

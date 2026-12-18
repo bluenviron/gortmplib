@@ -2,6 +2,7 @@ package chunk_test
 
 import (
 	"bytes"
+	"io"
 	"reflect"
 	"testing"
 
@@ -9,6 +10,19 @@ import (
 
 	"github.com/bluenviron/gortmplib/pkg/chunk"
 )
+
+type failingWriter struct {
+	failOn int
+	calls  int
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	w.calls++
+	if w.calls == w.failOn {
+		return 0, io.ErrClosedPipe
+	}
+	return len(p), nil
+}
 
 var cases = []struct {
 	name                 string
@@ -146,7 +160,6 @@ func TestChunkRead(t *testing.T) {
 			err := chunk.Read(bytes.NewReader(ca.enc), uint32(ca.bodyLen), ca.hasExtendedTimestamp)
 			require.NoError(t, err)
 			require.Equal(t, ca.dec, chunk)
-			require.Equal(t, ca.bodyLen, len(ca.dec.GetBody()))
 		})
 	}
 }
@@ -161,26 +174,33 @@ func TestChunkMarshal(t *testing.T) {
 	}
 }
 
-func TestChunkMarshalHeaderTo(t *testing.T) {
+func TestChunkWrite(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
-			// the buffer is dirty, in order to check that every header byte is written
-			buf := bytes.Repeat([]byte{0xAA}, 16)
-			var n int
-			var body []byte
+			var buf bytes.Buffer
+			scratch := bytes.Repeat([]byte{0xAA}, 16)
+			err := ca.dec.Write(&buf, scratch, ca.hasExtendedTimestamp)
+			require.NoError(t, err)
+			require.Equal(t, ca.enc, buf.Bytes())
+		})
+	}
+}
 
-			switch ch := ca.dec.(type) {
-			case *chunk.Chunk0:
-				n, body = ch.MarshalHeaderTo(buf, ca.hasExtendedTimestamp), ch.Body
-			case *chunk.Chunk1:
-				n, body = ch.MarshalHeaderTo(buf, ca.hasExtendedTimestamp), ch.Body
-			case *chunk.Chunk2:
-				n, body = ch.MarshalHeaderTo(buf, ca.hasExtendedTimestamp), ch.Body
-			case *chunk.Chunk3:
-				n, body = ch.MarshalHeaderTo(buf, ca.hasExtendedTimestamp), ch.Body
-			}
-
-			require.Equal(t, ca.enc, append(buf[:n], body...))
+func TestChunkWriteError(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		failOn int
+	}{
+		{"header", 1},
+		{"body", 2},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			w := &failingWriter{failOn: ca.failOn}
+			ch := chunk.Chunk3{ChunkStreamID: 25, Body: []byte{1}}
+			var scratch [16]byte
+			err := ch.Write(w, scratch[:], false)
+			require.ErrorIs(t, err, io.ErrClosedPipe)
+			require.Equal(t, ca.failOn, w.calls)
 		})
 	}
 }

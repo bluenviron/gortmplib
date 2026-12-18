@@ -30,12 +30,7 @@ type Chunk0 struct {
 	Body            []byte
 }
 
-// GetBody returns the chunk body.
-func (c Chunk0) GetBody() []byte {
-	return c.Body
-}
-
-// Read reads the chunk.
+// Read implements Chunk.
 func (c *Chunk0) Read(r io.Reader, maxBodyLen uint32, _ bool) error {
 	header := make([]byte, 12)
 	_, err := io.ReadFull(r, header)
@@ -73,10 +68,7 @@ func (c Chunk0) marshalSize() int {
 	return n
 }
 
-// MarshalHeaderTo writes the chunk header, that is the chunk without its body, into buf.
-// buf must be large enough to contain the header (16 bytes are always enough).
-// It returns the number of bytes written.
-func (c Chunk0) MarshalHeaderTo(buf []byte, _ bool) int {
+func (c Chunk0) marshalHeaderTo(buf []byte) int {
 	buf[0] = c.ChunkStreamID
 	bigEndianPutUint24(buf[4:], c.BodyLen)
 	buf[7] = c.Type
@@ -92,12 +84,36 @@ func (c Chunk0) MarshalHeaderTo(buf []byte, _ bool) int {
 	return 12
 }
 
-// Marshal writes the chunk.
+// Write implements Chunk.
+func (c Chunk0) Write(w io.Writer, scratch []byte, _ bool) error {
+	n := c.marshalHeaderTo(scratch)
+	if _, err := w.Write(scratch[:n]); err != nil {
+		return err
+	}
+	_, err := w.Write(c.Body)
+	return err
+}
+
+// GetBody returns the chunk body.
+//
+// Deprecated: use the concrete chunk's Body field instead.
+func (c Chunk0) GetBody() []byte {
+	return c.Body
+}
+
+// MarshalHeaderTo implements Chunk.
+//
+// Deprecated: use Write instead.
+func (c Chunk0) MarshalHeaderTo(buf []byte, _ bool) int {
+	return c.marshalHeaderTo(buf)
+}
+
+// Marshal implements Chunk.
 //
 // Deprecated: not used anymore.
 func (c Chunk0) Marshal(_ bool) ([]byte, error) {
 	buf := make([]byte, c.marshalSize())
-	n := c.MarshalHeaderTo(buf, false)
+	n := c.marshalHeaderTo(buf)
 	copy(buf[n:], c.Body)
 	return buf, nil
 }
