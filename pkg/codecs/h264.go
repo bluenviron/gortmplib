@@ -6,6 +6,13 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 type H264 struct {
 	SPS []byte
 	PPS []byte
+
+	// ExtraSPS and ExtraPPS are the parameter sets after the first one of
+	// each kind, in the order of the decoder configuration record. Most
+	// streams have none; some encoders (e.g. Wowza) send two PPS.
+	// When present, they are needed to decode the stream.
+	ExtraSPS [][]byte
+	ExtraPPS [][]byte
 }
 
 // IsVideo returns whether the codec is a video one.
