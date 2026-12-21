@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/abema/go-mp4 v1.8.0
-	github.com/bluenviron/mediacommon/v2 v2.10.1
+	github.com/bluenviron/mediacommon/v2 v2.11.0
 	github.com/google/uuid v1.6.0
 	github.com/stretchr/testify v1.12.1
 )
