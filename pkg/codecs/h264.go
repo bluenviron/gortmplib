@@ -4,15 +4,18 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 
 // H264 is the H264 codec.
 type H264 struct {
+	// Deprecated: replaced by SPS2.
 	SPS []byte
+
+	// Deprecated: replaced by PPS2.
 	PPS []byte
 
-	// ExtraSPS and ExtraPPS are the parameter sets after the first one of
-	// each kind, in the order of the decoder configuration record. Most
-	// streams have none; some encoders (e.g. Wowza) send two PPS.
-	// When present, they are needed to decode the stream.
-	ExtraSPS [][]byte
-	ExtraPPS [][]byte
+	// every SPS of the stream.
+	SPS2 [][]byte
+
+	// every PPS of the stream.
+	// Some encoders (e.g. Wowza) send more than one.
+	PPS2 [][]byte
 }
 
 // IsVideo returns whether the codec is a video one.

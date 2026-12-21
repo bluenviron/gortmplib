@@ -3,6 +3,7 @@ package gortmplib
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -106,33 +107,35 @@ func h265FindParams(hvcc *mp4.HvcC) ([]byte, []byte, []byte, error) {
 	return vps, sps, pps, nil
 }
 
+// h264ParamsFromAvcC returns every SPS and every PPS of a configuration record.
+func h264ParamsFromAvcC(avcc *mp4.AVCDecoderConfiguration) ([][]byte, [][]byte) {
+	sps := make([][]byte, len(avcc.SequenceParameterSets))
+	for i, ps := range avcc.SequenceParameterSets {
+		sps[i] = ps.NALUnit
+	}
+
+	pps := make([][]byte, len(avcc.PictureParameterSets))
+	for i, ps := range avcc.PictureParameterSets {
+		pps[i] = ps.NALUnit
+	}
+
+	return sps, pps
+}
+
 // h264CodecFromAvcC builds the H264 codec of a configuration record, which
 // message.Video and message.VideoExSequenceStart guarantee to contain at
 // least one SPS and one PPS.
 func h264CodecFromAvcC(avcc *mp4.AVCDecoderConfiguration) *codecs.H264 {
-	c := &codecs.H264{
-		SPS: avcc.SequenceParameterSets[0].NALUnit,
-		PPS: avcc.PictureParameterSets[0].NALUnit,
-	}
-	for _, ps := range avcc.SequenceParameterSets[1:] {
-		c.ExtraSPS = append(c.ExtraSPS, ps.NALUnit)
-	}
-	for _, ps := range avcc.PictureParameterSets[1:] {
-		c.ExtraPPS = append(c.ExtraPPS, ps.NALUnit)
-	}
-	return c
-}
+	sps, pps := h264ParamsFromAvcC(avcc)
 
-// h264ParamSets returns every SPS, then every PPS, of a configuration record.
-func h264ParamSets(avcc *mp4.AVCDecoderConfiguration) [][]byte {
-	ret := make([][]byte, 0, len(avcc.SequenceParameterSets)+len(avcc.PictureParameterSets))
-	for _, ps := range avcc.SequenceParameterSets {
-		ret = append(ret, ps.NALUnit)
+	return &codecs.H264{
+		// support for the deprecated fields SPS and PPS
+		SPS: sps[0], //nolint:staticcheck
+		PPS: pps[0], //nolint:staticcheck
+
+		SPS2: sps,
+		PPS2: pps,
 	}
-	for _, ps := range avcc.PictureParameterSets {
-		ret = append(ret, ps.NALUnit)
-	}
-	return ret
 }
 
 func audioTrackFromData(msg *message.Audio) (*Track, error) {
@@ -783,9 +786,9 @@ func (r *Reader) OnDataH264(track *Track, cb OnDataH26xFunc) {
 				flushPending()
 
 				if msg.AVCConfig != nil {
-					// SPS, PPS are guaranteed to be present by message.Video.
-					// Every parameter set is passed on, not only the first ones.
-					cb(msg.DTS+msg.PTSDelta, msg.DTS, h264ParamSets(msg.AVCConfig))
+					// SPS, PPS are guaranteed to be present by message.Video
+					sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
+					cb(msg.DTS+msg.PTSDelta, msg.DTS, slices.Concat(sps, pps))
 				}
 
 			case message.VideoPacketTypeAU:

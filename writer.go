@@ -18,6 +18,12 @@ import (
 	"github.com/bluenviron/gortmplib/pkg/message"
 )
 
+const (
+	// maximum number of SPS and PPS of an AVC decoder configuration record
+	h264MaxSPSCount = 31
+	h264MaxPPSCount = 255
+)
+
 var (
 	h265DefaultVPS = []byte{
 		0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x02, 0x20,
@@ -126,63 +132,50 @@ func generateHvcC(vps, sps, pps []byte) (*mp4.HvcC, error) {
 	}, nil
 }
 
-func generateAvcC(sps, pps []byte, extraSPS, extraPPS [][]byte) (*mp4.AVCDecoderConfiguration, error) {
-	// the configuration record has room for 31 SPS and 255 PPS
-	if len(extraSPS) > 30 || len(extraPPS) > 254 {
+func avcParameterSets(pss [][]byte) []mp4.AVCParameterSet {
+	ret := make([]mp4.AVCParameterSet, len(pss))
+	for i, ps := range pss {
+		ret[i] = mp4.AVCParameterSet{
+			Length:  uint16(len(ps)),
+			NALUnit: ps,
+		}
+	}
+	return ret
+}
+
+func generateAvcC(sps, pps [][]byte) (*mp4.AVCDecoderConfiguration, error) {
+	if len(sps) > h264MaxSPSCount || len(pps) > h264MaxPPSCount {
 		return nil, fmt.Errorf("too many H264 parameters")
 	}
-	for _, ps := range slices.Concat(extraSPS, extraPPS) {
+
+	for _, ps := range slices.Concat(sps, pps) {
 		if len(ps) == 0 {
 			return nil, fmt.Errorf("empty H264 parameter")
 		}
 	}
 
 	var psps h264.SPS
-	err := psps.Unmarshal(sps)
+	err := psps.Unmarshal(sps[0])
 	if err != nil {
 		return nil, err
 	}
 
-	avcc := &mp4.AVCDecoderConfiguration{ // <avcc/>
+	return &mp4.AVCDecoderConfiguration{ // <avcc/>
 		AnyTypeBox: mp4.AnyTypeBox{
 			Type: mp4.BoxTypeAvcC(),
 		},
 		ConfigurationVersion:       1,
 		Profile:                    psps.ProfileIdc,
-		ProfileCompatibility:       sps[2],
+		ProfileCompatibility:       sps[0][2],
 		Level:                      psps.LevelIdc,
 		Reserved:                   0b111111,
 		LengthSizeMinusOne:         3,
 		Reserved2:                  0b111,
-		NumOfSequenceParameterSets: 1,
-		SequenceParameterSets: []mp4.AVCParameterSet{
-			{
-				Length:  uint16(len(sps)),
-				NALUnit: sps,
-			},
-		},
-		NumOfPictureParameterSets: 1,
-		PictureParameterSets: []mp4.AVCParameterSet{
-			{
-				Length:  uint16(len(pps)),
-				NALUnit: pps,
-			},
-		},
-	}
-
-	for _, ps := range extraSPS {
-		avcc.SequenceParameterSets = append(avcc.SequenceParameterSets,
-			mp4.AVCParameterSet{Length: uint16(len(ps)), NALUnit: ps})
-	}
-	avcc.NumOfSequenceParameterSets = uint8(len(avcc.SequenceParameterSets))
-
-	for _, ps := range extraPPS {
-		avcc.PictureParameterSets = append(avcc.PictureParameterSets,
-			mp4.AVCParameterSet{Length: uint16(len(ps)), NALUnit: ps})
-	}
-	avcc.NumOfPictureParameterSets = uint8(len(avcc.PictureParameterSets))
-
-	return avcc, nil
+		NumOfSequenceParameterSets: uint8(len(sps)),
+		SequenceParameterSets:      avcParameterSets(sps),
+		NumOfPictureParameterSets:  uint8(len(pps)),
+		PictureParameterSets:       avcParameterSets(pps),
+	}, nil
 }
 
 func audioRateRTMPToInt(v message.AudioRate) int {
@@ -466,16 +459,23 @@ func (w *Writer) writeTracks() error {
 			}
 
 		case *codecs.H264:
-			sps, pps := codec.SPS, codec.PPS
-			extraSPS, extraPPS := codec.ExtraSPS, codec.ExtraPPS
-			if sps == nil || pps == nil {
-				sps = h264DefaultSPS
-				pps = h264DefaultPPS
-				extraSPS, extraPPS = nil, nil
+			sps, pps := codec.SPS2, codec.PPS2
+
+			// support for the deprecated fields SPS and PPS
+			if len(sps) == 0 && codec.SPS != nil { //nolint:staticcheck
+				sps = [][]byte{codec.SPS} //nolint:staticcheck
+			}
+			if len(pps) == 0 && codec.PPS != nil { //nolint:staticcheck
+				pps = [][]byte{codec.PPS} //nolint:staticcheck
+			}
+
+			if len(sps) == 0 || len(pps) == 0 {
+				sps = [][]byte{h264DefaultSPS}
+				pps = [][]byte{h264DefaultPPS}
 			}
 
 			var avcc *mp4.AVCDecoderConfiguration
-			avcc, err = generateAvcC(sps, pps, extraSPS, extraPPS)
+			avcc, err = generateAvcC(sps, pps)
 			if err != nil {
 				return err
 			}
