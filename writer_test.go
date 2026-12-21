@@ -1113,7 +1113,7 @@ func TestWriterH265ConfigFFmpeg(t *testing.T) {
 }
 
 func TestWriterH264Parameters(t *testing.T) {
-	pps := [][]byte{testCodecH264.PPS2[0], {0x08, 0x09, 0x0a, 0x0b}}
+	pps := [][]byte{testCodecH264.PPS2[0], {0x68, 0x53, 0x8f, 0x20}} // the second one has ID 1
 
 	for _, ca := range []struct {
 		name  string
