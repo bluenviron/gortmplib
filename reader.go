@@ -1,6 +1,7 @@
 package gortmplib
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"sort"
@@ -326,6 +327,9 @@ func (r *Reader) readTracks() (map[uint8]*Track, map[uint8]*Track, error) {
 
 	handleVideoSequenceStart := func(trackID uint8, msg *message.VideoExSequenceStart) error {
 		if videoTracks[trackID] != nil {
+			if _, ok := videoTracks[trackID].Codec.(*codecs.H265); ok && msg.FourCC == message.FourCCHEVC {
+				return nil
+			}
 			return fmt.Errorf("video track %d already setupped", trackID)
 		}
 
@@ -632,6 +636,20 @@ func (r *Reader) OnDataVP9(track *Track, cb OnDataVP9Func) {
 
 // OnDataH265 sets a callback that is called when H265 data is received.
 func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
+	initial := track.Codec.(*codecs.H265)
+	vps, sps, pps := initial.VPS, initial.SPS, initial.PPS
+	var pending [][]byte
+	onEnhancedFrame := func(pts, dts time.Duration, au [][]byte) {
+		if pending != nil {
+			if !bytes.Equal(vps, pending[0]) || !bytes.Equal(sps, pending[1]) || !bytes.Equal(pps, pending[2]) {
+				vps, sps, pps = pending[0], pending[1], pending[2]
+				au = append(pending, au...)
+			}
+			pending = nil
+		}
+		cb(pts, dts, au)
+	}
+
 	r.onVideoData[r.videoTrackID(track)] = func(msg message.Message) error {
 		switch msg := msg.(type) {
 		case *message.Video:
@@ -659,6 +677,17 @@ func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
 
 			return nil
 
+		case *message.VideoExSequenceStart:
+			if msg.FourCC != message.FourCCHEVC {
+				return nil
+			}
+			vps, sps, pps, err := h265FindParams(msg.HEVCConfig)
+			if err != nil {
+				return err
+			}
+			pending = [][]byte{vps, sps, pps}
+			return nil
+
 		case *message.VideoExFramesX:
 			var au h264.AVCC
 			err := au.Unmarshal(msg.Payload)
@@ -669,7 +698,7 @@ func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
 				return fmt.Errorf("unable to decode AVCC: %w", err)
 			}
 
-			cb(msg.DTS, msg.DTS, au)
+			onEnhancedFrame(msg.DTS, msg.DTS, au)
 
 		case *message.VideoExCodedFrames:
 			var au h264.AVCC
@@ -681,7 +710,7 @@ func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
 				return fmt.Errorf("unable to decode AVCC: %w", err)
 			}
 
-			cb(msg.DTS+msg.PTSDelta, msg.DTS, au)
+			onEnhancedFrame(msg.DTS+msg.PTSDelta, msg.DTS, au)
 		}
 		return nil
 	}
@@ -940,7 +969,7 @@ func (r *Reader) Read() error {
 			return liberrors.ErrReaderUnpublished{}
 		}
 
-	case *message.Video, *message.VideoExCodedFrames, *message.VideoExFramesX:
+	case *message.Video, *message.VideoExCodedFrames, *message.VideoExFramesX, *message.VideoExSequenceStart:
 		if r.videoTracks[0] == nil {
 			return fmt.Errorf("received a packet for video track 0, but track is not set up")
 		}
@@ -956,7 +985,7 @@ func (r *Reader) Read() error {
 
 	case *message.VideoExMultitrack:
 		switch wmsg := msg.Wrapped.(type) {
-		case *message.VideoExCodedFrames, *message.VideoExFramesX:
+		case *message.VideoExCodedFrames, *message.VideoExFramesX, *message.VideoExSequenceStart:
 			if r.videoTracks[msg.TrackID] == nil {
 				return fmt.Errorf("received a packet for video track %d, but track is not set up", msg.TrackID)
 			}
