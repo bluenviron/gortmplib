@@ -647,6 +647,23 @@ func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
 			}
 			pending = nil
 		}
+		for _, nalu := range au {
+			var parameterSet *[]byte
+			switch h265.NALUType((nalu[0] >> 1) & 0x3F) {
+			case h265.NALUType_VPS_NUT:
+				parameterSet = &vps
+			case h265.NALUType_SPS_NUT:
+				parameterSet = &sps
+			case h265.NALUType_PPS_NUT:
+				parameterSet = &pps
+			default:
+				continue
+			}
+			if !bytes.Equal(*parameterSet, nalu) {
+				*parameterSet = bytes.Clone(nalu)
+			}
+		}
+
 		cb(pts, dts, au)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/gortmplib"
@@ -45,14 +46,16 @@ func TestReaderEnhancedHEVCConfigurationChange(t *testing.T) {
 				})
 			}
 			idr := []byte{0x28, 0x01, 0xac}
-			writeFrame := func(dts time.Duration) {
+			writeFrame := func(dts time.Duration, parameterSets ...[]byte) {
 				t.Helper()
+				payload, err := h264.AVCC(append(parameterSets, idr)).Marshal()
+				require.NoError(t, err)
 				write(&message.VideoExFramesX{
 					ChunkStreamID:   6,
 					MessageStreamID: 1,
 					FourCC:          message.FourCCHEVC,
 					DTS:             dts,
-					Payload:         append([]byte{0, 0, 0, byte(len(idr))}, idr...),
+					Payload:         payload,
 				})
 			}
 
@@ -68,6 +71,9 @@ func TestReaderEnhancedHEVCConfigurationChange(t *testing.T) {
 			writeFrame(5 * time.Second)
 			writeConfig(testCodecH265)
 			writeFrame(6 * time.Second)
+			writeFrame(7*time.Second, changed.PPS)
+			writeConfig(testCodecH265)
+			writeFrame(8 * time.Second)
 
 			reader := &gortmplib.Reader{Conn: conn}
 			require.NoError(t, reader.Initialize())
@@ -78,15 +84,17 @@ func TestReaderEnhancedHEVCConfigurationChange(t *testing.T) {
 				timestamps = append(timestamps, dts)
 				units = append(units, au)
 			})
-			for range 9 {
+			for range 12 {
 				require.NoError(t, reader.Read())
 			}
-			require.Equal(t, []time.Duration{0, ca.beforeChange, ca.change, 5 * time.Second, 6 * time.Second}, timestamps)
+			require.Equal(t, []time.Duration{0, ca.beforeChange, ca.change, 5 * time.Second, 6 * time.Second, 7 * time.Second, 8 * time.Second}, timestamps)
 			require.Equal(t, [][][]byte{
 				{idr},
 				{idr},
 				{changed.VPS, changed.SPS, changed.PPS, idr},
 				{idr},
+				{testCodecH265.VPS, testCodecH265.SPS, testCodecH265.PPS, idr},
+				{changed.PPS, idr},
 				{testCodecH265.VPS, testCodecH265.SPS, testCodecH265.PPS, idr},
 			}, units)
 		})
