@@ -1,6 +1,7 @@
 package message
 
 import (
+	"encoding/binary"
 	"fmt"
 	"time"
 
@@ -32,14 +33,13 @@ func (m *VideoExCodedFrames) unmarshal(raw *rawmessage.Message) error {
 		return fmt.Errorf("video command frames in extended messages are not supported")
 	}
 
-	m.FourCC = FourCC(raw.Body[1])<<24 | FourCC(raw.Body[2])<<16 | FourCC(raw.Body[3])<<8 | FourCC(raw.Body[4])
+	m.FourCC = FourCC(binary.BigEndian.Uint32(raw.Body[1:]))
 	switch m.FourCC {
 	case FourCCAVC, FourCCHEVC:
 		if len(raw.Body) < 9 {
 			return fmt.Errorf("not enough bytes")
 		}
-		m.PTSDelta = time.Duration(int32(uint32(raw.Body[5])<<24|uint32(raw.Body[6])<<16|
-			uint32(raw.Body[7])<<8)>>8) * time.Millisecond
+		m.PTSDelta = time.Duration(int32(bigEndianUint24(raw.Body[5:])<<8)>>8) * time.Millisecond
 		m.Payload = raw.Body[8:]
 
 	case FourCCAV1, FourCCVP9:
@@ -70,17 +70,11 @@ func (m VideoExCodedFrames) marshal() (*rawmessage.Message, error) {
 	}
 
 	body[0] = 0b10000000 | byte(frameType&0b111)<<4 | byte(VideoExTypeCodedFrames)
-	body[1] = uint8(m.FourCC >> 24)
-	body[2] = uint8(m.FourCC >> 16)
-	body[3] = uint8(m.FourCC >> 8)
-	body[4] = uint8(m.FourCC)
+	binary.BigEndian.PutUint32(body[1:], uint32(m.FourCC))
 
 	switch m.FourCC {
 	case FourCCAVC, FourCCHEVC:
-		tmp := uint32(m.PTSDelta / time.Millisecond)
-		body[5] = uint8(tmp >> 16)
-		body[6] = uint8(tmp >> 8)
-		body[7] = uint8(tmp)
+		bigEndianPutUint24(body[5:], uint32(m.PTSDelta/time.Millisecond))
 		copy(body[8:], m.Payload)
 	default:
 		copy(body[5:], m.Payload)

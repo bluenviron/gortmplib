@@ -11,6 +11,18 @@ import (
 	"github.com/bluenviron/gortmplib/pkg/rawmessage"
 )
 
+func bigEndianUint24(buf []byte) uint32 {
+	_ = buf[2] // bounds check hint
+	return uint32(buf[0])<<16 | uint32(buf[1])<<8 | uint32(buf[2])
+}
+
+func bigEndianPutUint24(buf []byte, v uint32) {
+	_ = buf[2] // bounds check hint
+	buf[0] = byte(v >> 16)
+	buf[1] = byte(v >> 8)
+	buf[2] = byte(v)
+}
+
 const (
 	// VideoChunkStreamID is the chunk stream ID that is usually used to send Video{}
 	VideoChunkStreamID = 6
@@ -212,8 +224,7 @@ func (m *Video) unmarshal(raw *rawmessage.Message) error {
 		}
 		m.Type = m.PacketType
 
-		m.PTSDelta = time.Duration(int32(uint32(raw.Body[2])<<24|uint32(raw.Body[3])<<16|
-			uint32(raw.Body[4])<<8)>>8) * time.Millisecond
+		m.PTSDelta = time.Duration(int32(bigEndianUint24(raw.Body[2:])<<8)>>8) * time.Millisecond
 
 		switch m.PacketType {
 		case VideoPacketTypeConfig:
@@ -316,10 +327,7 @@ func (m Video) marshal() (*rawmessage.Message, error) {
 	body[0] = uint8(frameType)<<4 | m.Codec
 	body[1] = uint8(m.PacketType)
 
-	tmp := uint32(m.PTSDelta / time.Millisecond)
-	body[2] = uint8(tmp >> 16)
-	body[3] = uint8(tmp >> 8)
-	body[4] = uint8(tmp)
+	bigEndianPutUint24(body[2:], uint32(m.PTSDelta/time.Millisecond))
 
 	copy(body[5:], bodyData)
 

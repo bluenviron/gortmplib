@@ -1,6 +1,7 @@
 package chunk
 
 import (
+	"encoding/binary"
 	"io"
 )
 
@@ -32,8 +33,8 @@ func (c *Chunk1) Read(r io.Reader, maxBodyLen uint32, _ bool) error {
 	}
 
 	c.ChunkStreamID = header[0] & 0x3F
-	c.TimestampDelta = uint32(header[1])<<16 | uint32(header[2])<<8 | uint32(header[3])
-	c.BodyLen = uint32(header[4])<<16 | uint32(header[5])<<8 | uint32(header[6])
+	c.TimestampDelta = bigEndianUint24(header[1:])
+	c.BodyLen = bigEndianUint24(header[4:])
 	c.Type = header[7]
 
 	if c.TimestampDelta >= 0xFFFFFF {
@@ -42,7 +43,7 @@ func (c *Chunk1) Read(r io.Reader, maxBodyLen uint32, _ bool) error {
 			return err
 		}
 
-		c.TimestampDelta = uint32(header[0])<<24 | uint32(header[1])<<16 | uint32(header[2])<<8 | uint32(header[3])
+		c.TimestampDelta = binary.BigEndian.Uint32(header)
 	}
 
 	chunkBodyLen := min(c.BodyLen, maxBodyLen)
@@ -65,25 +66,16 @@ func (c Chunk1) marshalSize() int {
 // It returns the number of bytes written.
 func (c Chunk1) MarshalHeaderTo(buf []byte, _ bool) int {
 	buf[0] = 1<<6 | c.ChunkStreamID
-	buf[4] = byte(c.BodyLen >> 16)
-	buf[5] = byte(c.BodyLen >> 8)
-	buf[6] = byte(c.BodyLen)
+	bigEndianPutUint24(buf[4:], c.BodyLen)
 	buf[7] = c.Type
 
 	if c.TimestampDelta >= 0xFFFFFF {
-		buf[1] = 0xFF
-		buf[2] = 0xFF
-		buf[3] = 0xFF
-		buf[8] = byte(c.TimestampDelta >> 24)
-		buf[9] = byte(c.TimestampDelta >> 16)
-		buf[10] = byte(c.TimestampDelta >> 8)
-		buf[11] = byte(c.TimestampDelta)
+		bigEndianPutUint24(buf[1:], 0xFFFFFF)
+		binary.BigEndian.PutUint32(buf[8:], c.TimestampDelta)
 		return 12
 	}
 
-	buf[1] = byte(c.TimestampDelta >> 16)
-	buf[2] = byte(c.TimestampDelta >> 8)
-	buf[3] = byte(c.TimestampDelta)
+	bigEndianPutUint24(buf[1:], c.TimestampDelta)
 	return 8
 }
 

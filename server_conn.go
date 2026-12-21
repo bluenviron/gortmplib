@@ -65,7 +65,7 @@ func authResponse(user, pass, salt, opaque, challenge, challenge2 string) string
 }
 
 func joinURL(tcURL string, streamKey string) (*url.URL, error) {
-	tu, err := url.Parse(tcURL)
+	tu, err := rtmpParseURL(tcURL)
 	if err != nil {
 		return nil, err
 	}
@@ -130,8 +130,11 @@ type ServerConn struct {
 	FlashVer             string
 
 	// filled by Accept
-	URL     *url.URL
+	URL2    string
 	Publish bool
+
+	// Deprecated: use URL2.
+	URL *url.URL
 
 	bc             *bytecounter.ReadWriter
 	mrw            *message.ReadWriter
@@ -413,10 +416,14 @@ func (c *ServerConn) AcceptConn() error {
 				return fmt.Errorf("invalid play command arguments")
 			}
 
-			c.URL, err = joinURL(c.tcURL, streamKey)
+			var u *url.URL
+			u, err = joinURL(c.tcURL, streamKey)
 			if err != nil {
 				return err
 			}
+
+			c.URL = u
+			c.URL2 = u.String()
 
 			c.actionCommand = cmd
 			c.Publish = false
@@ -433,10 +440,14 @@ func (c *ServerConn) AcceptConn() error {
 				return fmt.Errorf("invalid publish command arguments")
 			}
 
-			c.URL, err = joinURL(c.tcURL, streamKey)
+			var u *url.URL
+			u, err = joinURL(c.tcURL, streamKey)
 			if err != nil {
 				return err
 			}
+
+			c.URL = u
+			c.URL2 = u.String()
 
 			c.actionCommand = cmd
 			c.Publish = true

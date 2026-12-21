@@ -26,6 +26,11 @@ func (m *CommandAMF0) unmarshal(raw *rawmessage.Message) error {
 	}
 
 	if len(payload) < 3 {
+		// FFmpeg's RTMP listener sends onFCPublish with only the command name.
+		if len(payload) == 1 && payload[0] == "onFCPublish" {
+			m.Name = "onFCPublish"
+			return nil
+		}
 		return fmt.Errorf("invalid command payload")
 	}
 
