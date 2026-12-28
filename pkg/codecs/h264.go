@@ -4,11 +4,10 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 
 // H264 is the H264 codec.
 type H264 struct {
-	// every SPS of the stream.
+	// SPSs of the stream.
 	SPS2 [][]byte
 
-	// every PPS of the stream.
-	// Some encoders (e.g. Wowza) send more than one.
+	// PPSs of the stream.
 	PPS2 [][]byte
 
 	// Deprecated: replaced by SPS2.
