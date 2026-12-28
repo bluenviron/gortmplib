@@ -157,7 +157,7 @@ type Video struct {
 	PTSDelta   time.Duration
 
 	// only in case of PacketType = VideoPacketTypeConfig, Codec = CodecH265.
-	// Guaranteed to contain non-empty VPS, SPS and PPS NALUs.
+	// Guaranteed to contain exactly one VPS, one SPS and one PPS, all non-empty.
 	HEVCConfig *mp4.HvcC
 
 	// only in case of PacketType = VideoPacketTypeConfig, Codec = CodecH264.

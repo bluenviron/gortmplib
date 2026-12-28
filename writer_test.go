@@ -156,7 +156,11 @@ func TestWriter(t *testing.T) {
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.VP9{}})
 
 			case "h265":
-				tracks = append(tracks, &gortmplib.Track{Codec: testCodecH265})
+				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.H265{
+					VPSs: [][]byte{testH265VPS},
+					SPSs: [][]byte{testH265SPS},
+					PPSs: [][]byte{testH265PPS},
+				}})
 
 			case "h265 no params":
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.H265{}})
@@ -609,7 +613,7 @@ func TestWriter(t *testing.T) {
 								NumNalus: 0x1,
 								Nalus: []mp4.HEVCNalu{{
 									Length:  24,
-									NALUnit: testCodecH265.VPS,
+									NALUnit: testH265VPS,
 								}},
 							},
 							{
@@ -617,7 +621,7 @@ func TestWriter(t *testing.T) {
 								NumNalus: 0x1,
 								Nalus: []mp4.HEVCNalu{{
 									Length:  60,
-									NALUnit: testCodecH265.SPS,
+									NALUnit: testH265SPS,
 								}},
 							},
 							{
@@ -625,7 +629,7 @@ func TestWriter(t *testing.T) {
 								NumNalus: 0x1,
 								Nalus: []mp4.HEVCNalu{{
 									Length:  8,
-									NALUnit: testCodecH265.PPS,
+									NALUnit: testH265PPS,
 								}},
 							},
 						},
@@ -1098,9 +1102,9 @@ func TestWriterH265ConfigFFmpeg(t *testing.T) {
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			tracks := []*gortmplib.Track{{Codec: &codecs.H265{
-				VPS: ca.vps,
-				SPS: ca.sps,
-				PPS: ca.pps,
+				VPS: ca.vps, //nolint:staticcheck
+				SPS: ca.sps, //nolint:staticcheck
+				PPS: ca.pps, //nolint:staticcheck
 			}}}
 
 			bodies := writeAndReadVideo(t, tracks, func(*gortmplib.Writer) error { return nil })
@@ -1108,6 +1112,28 @@ func TestWriterH265ConfigFFmpeg(t *testing.T) {
 			require.Len(t, bodies, 1)
 			require.Equal(t, []byte{'h', 'v', 'c', '1'}, bodies[0][1:5])
 			require.Equal(t, ca.hvcC, bodies[0][5:])
+		})
+	}
+}
+
+func TestWriterH265RejectsMultipleParameterSets(t *testing.T) {
+	for _, ca := range []struct {
+		name  string
+		codec *codecs.H265
+	}{
+		{"VPS", &codecs.H265{VPSs: [][]byte{testH265VPS, testH265VPS}}},
+		{"SPS", &codecs.H265{SPSs: [][]byte{testH265SPS, testH265SPS}}},
+		{"PPS", &codecs.H265{PPSs: [][]byte{testH265PPS, testH265PPS}}},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			c := &dummyConn{rw: &bytes.Buffer{}}
+			c.initialize()
+
+			w := &gortmplib.Writer{
+				Conn:   c,
+				Tracks: []*gortmplib.Track{{Codec: ca.codec}},
+			}
+			require.EqualError(t, w.Initialize(), "multiple H265 parameters are not supported")
 		})
 	}
 }

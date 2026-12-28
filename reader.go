@@ -62,42 +62,30 @@ type OnDataG711Func func(pts time.Duration, samples []byte)
 // samples is guaranteed to contain at least 1 byte.
 type OnDataLPCMFunc func(pts time.Duration, samples []byte)
 
-func h265FindParams(hvcc *mp4.HvcC) ([]byte, []byte, []byte, error) {
-	var vps []byte
-	var sps []byte
-	var pps []byte
+// h265ParamsFromHvcC extracts exactly one VPS, SPS and PPS from a configuration record.
+func h265ParamsFromHvcC(hvcc *mp4.HvcC) ([]byte, []byte, []byte, error) {
+	var vps, sps, pps []byte
 
 	for _, arr := range hvcc.NaluArrays {
+		var param *[]byte
 		switch h265.NALUType(arr.NaluType) {
-		case h265.NALUType_VPS_NUT, h265.NALUType_SPS_NUT, h265.NALUType_PPS_NUT:
-			if len(arr.Nalus) != 1 {
-				return nil, nil, nil, fmt.Errorf("multiple H265 parameters are not supported")
-			}
-
-			if len(arr.Nalus[0].NALUnit) == 0 {
-				return nil, nil, nil, fmt.Errorf("H265 parameter not provided")
-			}
-
-			switch h265.NALUType(arr.NaluType) {
-			case h265.NALUType_VPS_NUT:
-				if vps != nil {
-					return nil, nil, nil, fmt.Errorf("multiple H265 VPS are not supported")
-				}
-				vps = arr.Nalus[0].NALUnit
-
-			case h265.NALUType_SPS_NUT:
-				if sps != nil {
-					return nil, nil, nil, fmt.Errorf("multiple H265 SPS are not supported")
-				}
-				sps = arr.Nalus[0].NALUnit
-
-			case h265.NALUType_PPS_NUT:
-				if pps != nil {
-					return nil, nil, nil, fmt.Errorf("multiple H265 PPS are not supported")
-				}
-				pps = arr.Nalus[0].NALUnit
-			}
+		case h265.NALUType_VPS_NUT:
+			param = &vps
+		case h265.NALUType_SPS_NUT:
+			param = &sps
+		case h265.NALUType_PPS_NUT:
+			param = &pps
+		default:
+			continue
 		}
+
+		if len(arr.Nalus) > 1 || *param != nil {
+			return nil, nil, nil, fmt.Errorf("multiple H265 parameters are not supported")
+		}
+		if len(arr.Nalus) == 0 || len(arr.Nalus[0].NALUnit) == 0 {
+			return nil, nil, nil, fmt.Errorf("H265 parameter not provided")
+		}
+		*param = arr.Nalus[0].NALUnit
 	}
 
 	if vps == nil || sps == nil || pps == nil {
@@ -109,17 +97,17 @@ func h265FindParams(hvcc *mp4.HvcC) ([]byte, []byte, []byte, error) {
 
 // h264ParamsFromAvcC returns every SPS and every PPS of a configuration record.
 func h264ParamsFromAvcC(avcc *mp4.AVCDecoderConfiguration) ([][]byte, [][]byte) {
-	sps := make([][]byte, len(avcc.SequenceParameterSets))
+	spss := make([][]byte, len(avcc.SequenceParameterSets))
 	for i, ps := range avcc.SequenceParameterSets {
-		sps[i] = ps.NALUnit
+		spss[i] = ps.NALUnit
 	}
 
-	pps := make([][]byte, len(avcc.PictureParameterSets))
+	ppss := make([][]byte, len(avcc.PictureParameterSets))
 	for i, ps := range avcc.PictureParameterSets {
-		pps[i] = ps.NALUnit
+		ppss[i] = ps.NALUnit
 	}
 
-	return sps, pps
+	return spss, ppss
 }
 
 func audioTrackFromData(msg *message.Audio) (*Track, error) {
@@ -187,24 +175,29 @@ func videoTrackFromSequenceStart(msg *message.VideoExSequenceStart) (*Track, err
 		return &Track{Codec: &codecs.VP9{}}, nil
 
 	case message.FourCCHEVC:
-		// VPS, SPS, PPS are guaranteed to be present by message.VideoExSequenceStart
-		vps, sps, pps, _ := h265FindParams(msg.HEVCConfig)
+		vps, sps, pps, err := h265ParamsFromHvcC(msg.HEVCConfig)
+		if err != nil {
+			return nil, err
+		}
 
 		return &Track{Codec: &codecs.H265{
-			VPS: vps,
-			SPS: sps,
-			PPS: pps,
+			VPSs: [][]byte{vps},
+			SPSs: [][]byte{sps},
+			PPSs: [][]byte{pps},
+			VPS:  vps, //nolint:staticcheck
+			SPS:  sps, //nolint:staticcheck
+			PPS:  pps, //nolint:staticcheck
 		}}, nil
 
 	case message.FourCCAVC:
 		// SPS, PPS are guaranteed to be present by message.VideoExSequenceStart
-		sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
+		spss, ppss := h264ParamsFromAvcC(msg.AVCConfig)
 
 		return &Track{Codec: &codecs.H264{
-			SPSs: sps,
-			PPSs: pps,
-			SPS:  sps[0], //nolint:staticcheck
-			PPS:  pps[0], //nolint:staticcheck
+			SPSs: spss,
+			PPSs: ppss,
+			SPS:  spss[0], //nolint:staticcheck
+			PPS:  ppss[0], //nolint:staticcheck
 		}}, nil
 
 	default:
@@ -430,24 +423,30 @@ func (r *Reader) readTracks() (map[uint8]*Track, map[uint8]*Track, error) {
 				case message.CodecH264:
 					if msg.AVCConfig != nil {
 						// SPS, PPS are guaranteed to be present by message.Video
-						sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
+						spss, ppss := h264ParamsFromAvcC(msg.AVCConfig)
 
 						videoTracks[0] = &Track{Codec: &codecs.H264{
-							SPSs: sps,
-							PPSs: pps,
-							SPS:  sps[0], //nolint:staticcheck
-							PPS:  pps[0], //nolint:staticcheck
+							SPSs: spss,
+							PPSs: ppss,
+							SPS:  spss[0], //nolint:staticcheck
+							PPS:  ppss[0], //nolint:staticcheck
 						}}
 					}
 
 				case message.CodecH265:
-					// VPS, SPS, PPS are guaranteed to be present by message.Video
-					vps, sps, pps, _ := h265FindParams(msg.HEVCConfig)
+					var vps, sps, pps []byte
+					vps, sps, pps, err = h265ParamsFromHvcC(msg.HEVCConfig)
+					if err != nil {
+						return nil, nil, err
+					}
 
 					videoTracks[0] = &Track{Codec: &codecs.H265{
-						VPS: vps,
-						SPS: sps,
-						PPS: pps,
+						VPSs: [][]byte{vps},
+						SPSs: [][]byte{sps},
+						PPSs: [][]byte{pps},
+						VPS:  vps, //nolint:staticcheck
+						SPS:  sps, //nolint:staticcheck
+						PPS:  pps, //nolint:staticcheck
 					}}
 				}
 			}
@@ -661,12 +660,11 @@ func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
 		case *message.Video:
 			switch msg.PacketType {
 			case message.VideoPacketTypeConfig:
-				// VPS, SPS, PPS are guaranteed to be present by message.Video
-				vps, sps, pps, _ := h265FindParams(msg.HEVCConfig)
-
-				au := [][]byte{vps, sps, pps}
-
-				cb(msg.DTS+msg.PTSDelta, msg.DTS, au)
+				vps, sps, pps, err := h265ParamsFromHvcC(msg.HEVCConfig)
+				if err != nil {
+					return err
+				}
+				cb(msg.DTS+msg.PTSDelta, msg.DTS, [][]byte{vps, sps, pps})
 
 			case message.VideoPacketTypeAU:
 				var au h264.AVCC
