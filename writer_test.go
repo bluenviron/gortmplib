@@ -130,14 +130,14 @@ func TestWriter(t *testing.T) {
 			switch ca {
 			case "h264 + aac":
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.H264{
-					SPS: []byte{
+					SPSs: [][]byte{{
 						0x67, 0x64, 0x00, 0x0c, 0xac, 0x3b, 0x50, 0xb0,
 						0x4b, 0x42, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00,
 						0x00, 0x03, 0x00, 0x3d, 0x08,
-					},
-					PPS: []byte{
+					}},
+					PPSs: [][]byte{{
 						0x68, 0xee, 0x3c, 0x80,
-					},
+					}},
 				}})
 
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.MPEG4Audio{
@@ -458,14 +458,14 @@ func TestWriter(t *testing.T) {
 					IsKeyFrame:      true, //nolint:staticcheck
 					PacketType:      message.VideoPacketTypeConfig,
 					AVCConfig: generateAvcC(t,
-						[]byte{
+						[][]byte{{
 							0x67, 0x64, 0x00, 0x0c, 0xac, 0x3b, 0x50, 0xb0,
 							0x4b, 0x42, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00,
 							0x00, 0x03, 0x00, 0x3d, 0x08,
-						},
-						[]byte{
+						}},
+						[][]byte{{
 							0x68, 0xee, 0x3c, 0x80,
-						},
+						}},
 					),
 				}, msg)
 
@@ -681,7 +681,7 @@ func TestWriter(t *testing.T) {
 					FrameType:       message.VideoFrameTypeKeyFrame,
 					IsKeyFrame:      true, //nolint:staticcheck
 					PacketType:      message.VideoPacketTypeConfig,
-					AVCConfig:       generateAvcC(t, h264DefaultSPS, h264DefaultPPS),
+					AVCConfig:       generateAvcC(t, [][]byte{h264DefaultSPS}, [][]byte{h264DefaultPPS}),
 				}, msg)
 
 				err = w.WriteH264(tracks[0], 0, 0, [][]byte{{1, 2}})
@@ -1110,4 +1110,172 @@ func TestWriterH265ConfigFFmpeg(t *testing.T) {
 			require.Equal(t, ca.hvcC, bodies[0][5:])
 		})
 	}
+}
+
+func TestWriterH264Parameters(t *testing.T) {
+	pps := [][]byte{testCodecH264.PPSs[0], {0x68, 0x53, 0x8f, 0x20}} // the second one has ID 1
+
+	for _, ca := range []struct {
+		name  string
+		codec *codecs.H264
+		read  *codecs.H264
+	}{
+		{
+			"multiple parameter sets",
+			&codecs.H264{
+				SPSs: testCodecH264.SPSs,
+				PPSs: pps,
+			},
+			&codecs.H264{
+				SPS:  testCodecH264.SPSs[0], //nolint:staticcheck
+				PPS:  pps[0],                //nolint:staticcheck
+				SPSs: testCodecH264.SPSs,
+				PPSs: pps,
+			},
+		},
+		{
+			"deprecated fields",
+			&codecs.H264{
+				SPS: testCodecH264.SPSs[0], //nolint:staticcheck
+				PPS: testCodecH264.PPSs[0], //nolint:staticcheck
+			},
+			testCodecH264,
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var input bytes.Buffer
+			var output bytes.Buffer
+			c := &dummyConn{
+				rw: &readWriter{
+					Reader: &input,
+					Writer: &output,
+				},
+			}
+			c.initialize()
+
+			w := &gortmplib.Writer{
+				Conn:   c,
+				Tracks: []*gortmplib.Track{{Codec: ca.codec}},
+			}
+			err := w.Initialize()
+			require.NoError(t, err)
+
+			for _, dts := range []time.Duration{0, 2 * time.Second} {
+				err = w.WriteH264(w.Tracks[0], dts, dts, [][]byte{{0x65, 0x88, 0x84, 0x00}})
+				require.NoError(t, err)
+			}
+
+			rc := &dummyConn{rw: &output}
+			rc.initialize()
+
+			r := &gortmplib.Reader{Conn: rc}
+			err = r.Initialize()
+			require.NoError(t, err)
+			require.Equal(t, []*gortmplib.Track{{Codec: ca.read}}, r.Tracks())
+		})
+	}
+}
+
+func TestWriterH264ConfigurationProfileAndLevel(t *testing.T) {
+	// 16x16 x264 parameter sets. Each pair of SPSs uses IDs 0 and 1.
+	baseline31 := []byte{
+		0x67, 0x42, 0xc0, 0x1f, 0xd9, 0x1e, 0xc0, 0x44, 0x00, 0x00, 0x03, 0x00,
+		0x04, 0x00, 0x00, 0x03, 0x00, 0x08, 0x3c, 0x60, 0xc9, 0x20,
+	}
+	baseline42 := []byte{
+		0x67, 0x42, 0xc0, 0x2a, 0x56, 0x47, 0xb0, 0x11, 0x00, 0x00, 0x03, 0x00,
+		0x01, 0x00, 0x00, 0x03, 0x00, 0x02, 0x0f, 0x18, 0x32, 0x48,
+	}
+	baseline1b := []byte{
+		0x67, 0x42, 0xd0, 0x0b, 0xd9, 0x1e, 0xc0, 0x44, 0x00, 0x00, 0x03, 0x00,
+		0x04, 0x00, 0x00, 0x03, 0x00, 0x08, 0x3c, 0x48, 0x99, 0x20,
+	}
+	baseline11 := []byte{
+		0x67, 0x42, 0xc0, 0x0b, 0x56, 0x47, 0xb0, 0x11, 0x00, 0x00, 0x03, 0x00,
+		0x01, 0x00, 0x00, 0x03, 0x00, 0x02, 0x0f, 0x14, 0x2a, 0x48,
+	}
+	baseline10 := []byte{
+		0x67, 0x42, 0xc0, 0x0a, 0x56, 0x47, 0xb0, 0x11, 0x00, 0x00, 0x03, 0x00,
+		0x01, 0x00, 0x00, 0x03, 0x00, 0x02, 0x0f, 0x12, 0x26, 0x48,
+	}
+	high10 := []byte{
+		0x67, 0x64, 0x00, 0x0a, 0xac, 0xd9, 0x5e, 0xc0, 0x44, 0x00, 0x00, 0x03, 0x00,
+		0x04, 0x00, 0x00, 0x03, 0x00, 0x08, 0x3c, 0x48, 0x96, 0x58,
+	}
+	high1b := []byte{
+		0x67, 0x64, 0x00, 0x09, 0x4b, 0x36, 0x57, 0xb0, 0x11, 0x00, 0x00, 0x03, 0x00,
+		0x01, 0x00, 0x00, 0x03, 0x00, 0x02, 0x0f, 0x12, 0x25, 0x96,
+	}
+	main42 := []byte{
+		0x67, 0x4d, 0x40, 0x2a, 0x5b, 0x2b, 0xd8, 0x08, 0x80, 0x00, 0x00, 0x03, 0x00,
+		0x80, 0x00, 0x00, 0x03, 0x01, 0x07, 0x8c, 0x18, 0xcb,
+	}
+	baselinePPS := [][]byte{{0x68, 0xcb, 0x83, 0xcb, 0x20}, {0x68, 0x48, 0xb8, 0x3c, 0xb2}}
+
+	for _, ca := range []struct {
+		name   string
+		sps    [][]byte
+		pps    [][]byte
+		header []byte
+	}{
+		{
+			"highest level is second",
+			[][]byte{baseline31, baseline42},
+			baselinePPS,
+			[]byte{1, 0x42, 0xc0, 42},
+		},
+		{
+			"baseline level 1b alone",
+			[][]byte{baseline1b},
+			baselinePPS[:1],
+			[]byte{1, 0x42, 0xd0, 11},
+		},
+		{
+			"baseline levels 1b and 1.1",
+			[][]byte{baseline1b, baseline11},
+			baselinePPS,
+			[]byte{1, 0x42, 0xc0, 11},
+		},
+		{
+			"baseline level 1b without a common constraint_set3 flag",
+			[][]byte{baseline1b, baseline10},
+			baselinePPS,
+			[]byte{1, 0x42, 0xc0, 11}, // Level 1.1 can carry Level 1b.
+		},
+		{
+			"high levels 1 and 1b",
+			[][]byte{high10, high1b},
+			[][]byte{{0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0}, {0x68, 0x4a, 0xbe, 0x3c, 0xb2, 0x2c}},
+			[]byte{1, 0x64, 0, 9},
+		},
+		{
+			"baseline and main with common main profile",
+			[][]byte{baseline31, main42},
+			[][]byte{baselinePPS[0], {0x68, 0x4a, 0xbe, 0x3c, 0xb2}},
+			[]byte{1, 0x4d, 0x40, 42},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			tracks := []*gortmplib.Track{{Codec: &codecs.H264{SPSs: ca.sps, PPSs: ca.pps}}}
+			bodies := writeAndReadVideo(t, tracks, func(*gortmplib.Writer) error { return nil })
+
+			require.Len(t, bodies, 1)
+			require.Equal(t, ca.header, bodies[0][5:9])
+		})
+	}
+}
+
+func TestWriterH264EmptyParameter(t *testing.T) {
+	c := &dummyConn{rw: &bytes.Buffer{}}
+	c.initialize()
+
+	w := &gortmplib.Writer{
+		Conn: c,
+		Tracks: []*gortmplib.Track{{Codec: &codecs.H264{
+			SPSs: testCodecH264.SPSs,
+			PPSs: [][]byte{testCodecH264.PPSs[0], {}},
+		}}},
+	}
+	err := w.Initialize()
+	require.EqualError(t, err, "empty H264 parameter")
 }
