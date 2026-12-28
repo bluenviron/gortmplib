@@ -122,22 +122,6 @@ func h264ParamsFromAvcC(avcc *mp4.AVCDecoderConfiguration) ([][]byte, [][]byte) 
 	return sps, pps
 }
 
-// h264CodecFromAvcC builds the H264 codec of a configuration record, which
-// message.Video and message.VideoExSequenceStart guarantee to contain at
-// least one SPS and one PPS.
-func h264CodecFromAvcC(avcc *mp4.AVCDecoderConfiguration) *codecs.H264 {
-	sps, pps := h264ParamsFromAvcC(avcc)
-
-	return &codecs.H264{
-		// support for the deprecated fields SPS and PPS
-		SPS: sps[0], //nolint:staticcheck
-		PPS: pps[0], //nolint:staticcheck
-
-		SPS2: sps,
-		PPS2: pps,
-	}
-}
-
 func audioTrackFromData(msg *message.Audio) (*Track, error) {
 	switch msg.Codec {
 	case message.CodecMPEG1Audio:
@@ -214,7 +198,14 @@ func videoTrackFromSequenceStart(msg *message.VideoExSequenceStart) (*Track, err
 
 	case message.FourCCAVC:
 		// SPS, PPS are guaranteed to be present by message.VideoExSequenceStart
-		return &Track{Codec: h264CodecFromAvcC(msg.AVCConfig)}, nil
+		sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
+
+		return &Track{Codec: &codecs.H264{
+			SPS2: sps,
+			PPS2: pps,
+			SPS:  sps[0], //nolint:staticcheck
+			PPS:  pps[0], //nolint:staticcheck
+		}}, nil
 
 	default:
 		panic("should not happen")
@@ -439,7 +430,14 @@ func (r *Reader) readTracks() (map[uint8]*Track, map[uint8]*Track, error) {
 				case message.CodecH264:
 					if msg.AVCConfig != nil {
 						// SPS, PPS are guaranteed to be present by message.Video
-						videoTracks[0] = &Track{Codec: h264CodecFromAvcC(msg.AVCConfig)}
+						sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
+
+						videoTracks[0] = &Track{Codec: &codecs.H264{
+							SPS2: sps,
+							PPS2: pps,
+							SPS:  sps[0], //nolint:staticcheck
+							PPS:  pps[0], //nolint:staticcheck
+						}}
 					}
 
 				case message.CodecH265:
