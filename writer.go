@@ -135,9 +135,9 @@ func generateHvcC(vps, sps, pps []byte) (*mp4.HvcC, error) {
 	}, nil
 }
 
-func avcParameterSets(pss [][]byte) []mp4.AVCParameterSet {
-	ret := make([]mp4.AVCParameterSet, len(pss))
-	for i, ps := range pss {
+func avcParameterSets(params [][]byte) []mp4.AVCParameterSet {
+	ret := make([]mp4.AVCParameterSet, len(params))
+	for i, ps := range params {
 		ret[i] = mp4.AVCParameterSet{
 			Length:  uint16(len(ps)),
 			NALUnit: ps,
