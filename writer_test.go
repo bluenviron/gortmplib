@@ -122,7 +122,8 @@ func TestWriter(t *testing.T) {
 		"flac",
 		"pcma",
 		"pcmu",
-		"lpcm",
+		"lpcm 8-bit",
+		"lpcm 16-bit",
 	} {
 		t.Run(ca, func(t *testing.T) {
 			var tracks []*gortmplib.Track
@@ -209,9 +210,13 @@ func TestWriter(t *testing.T) {
 					ChannelCount: 1,
 				}})
 
-			case "lpcm":
+			case "lpcm 8-bit", "lpcm 16-bit":
+				bitDepth := 16
+				if ca == "lpcm 8-bit" {
+					bitDepth = 8
+				}
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.LPCM{
-					BitDepth:     16,
+					BitDepth:     bitDepth,
 					SampleRate:   44100,
 					ChannelCount: 1,
 				}})
@@ -433,7 +438,7 @@ func TestWriter(t *testing.T) {
 					},
 				}, msg)
 
-			case "lpcm":
+			case "lpcm 8-bit", "lpcm 16-bit":
 				require.Equal(t, &message.DataAMF0{
 					ChunkStreamID:   4,
 					MessageStreamID: 0x1000000,
@@ -829,8 +834,17 @@ func TestWriter(t *testing.T) {
 					AU:              []byte{1, 2},
 				}, msg)
 
-			case "lpcm":
-				err = w.WriteLPCM(tracks[0], 0, []byte{1, 2})
+			case "lpcm 8-bit", "lpcm 16-bit":
+				depth := message.AudioDepth16
+				samples := []byte{1, 2}
+				wantSamples := []byte{2, 1}
+				if ca == "lpcm 8-bit" {
+					depth = message.AudioDepth8
+					samples = []byte{1, 2, 3}
+					wantSamples = []byte{1, 2, 3}
+				}
+
+				err = w.WriteLPCM(tracks[0], 0, samples)
 				require.NoError(t, err)
 
 				msg, err = mrw.Read()
@@ -840,8 +854,8 @@ func TestWriter(t *testing.T) {
 					MessageStreamID: 0x1000000,
 					Codec:           message.CodecLPCM,
 					Rate:            message.AudioRate44100,
-					Depth:           message.AudioDepth16,
-					AU:              []byte{2, 1},
+					Depth:           depth,
+					AU:              wantSamples,
 				}, msg)
 			}
 		})
