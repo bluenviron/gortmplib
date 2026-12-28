@@ -130,12 +130,12 @@ func TestWriter(t *testing.T) {
 			switch ca {
 			case "h264 + aac":
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.H264{
-					SPS2: [][]byte{{
+					SPSs: [][]byte{{
 						0x67, 0x64, 0x00, 0x0c, 0xac, 0x3b, 0x50, 0xb0,
 						0x4b, 0x42, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00,
 						0x00, 0x03, 0x00, 0x3d, 0x08,
 					}},
-					PPS2: [][]byte{{
+					PPSs: [][]byte{{
 						0x68, 0xee, 0x3c, 0x80,
 					}},
 				}})
@@ -1113,7 +1113,7 @@ func TestWriterH265ConfigFFmpeg(t *testing.T) {
 }
 
 func TestWriterH264Parameters(t *testing.T) {
-	pps := [][]byte{testCodecH264.PPS2[0], {0x68, 0x53, 0x8f, 0x20}} // the second one has ID 1
+	pps := [][]byte{testCodecH264.PPSs[0], {0x68, 0x53, 0x8f, 0x20}} // the second one has ID 1
 
 	for _, ca := range []struct {
 		name  string
@@ -1123,21 +1123,21 @@ func TestWriterH264Parameters(t *testing.T) {
 		{
 			"multiple parameter sets",
 			&codecs.H264{
-				SPS2: testCodecH264.SPS2,
-				PPS2: pps,
+				SPSs: testCodecH264.SPSs,
+				PPSs: pps,
 			},
 			&codecs.H264{
-				SPS:  testCodecH264.SPS2[0], //nolint:staticcheck
+				SPS:  testCodecH264.SPSs[0], //nolint:staticcheck
 				PPS:  pps[0],                //nolint:staticcheck
-				SPS2: testCodecH264.SPS2,
-				PPS2: pps,
+				SPSs: testCodecH264.SPSs,
+				PPSs: pps,
 			},
 		},
 		{
 			"deprecated fields",
 			&codecs.H264{
-				SPS: testCodecH264.SPS2[0], //nolint:staticcheck
-				PPS: testCodecH264.PPS2[0], //nolint:staticcheck
+				SPS: testCodecH264.SPSs[0], //nolint:staticcheck
+				PPS: testCodecH264.PPSs[0], //nolint:staticcheck
 			},
 			testCodecH264,
 		},
@@ -1256,7 +1256,7 @@ func TestWriterH264ConfigurationProfileAndLevel(t *testing.T) {
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
-			tracks := []*gortmplib.Track{{Codec: &codecs.H264{SPS2: ca.sps, PPS2: ca.pps}}}
+			tracks := []*gortmplib.Track{{Codec: &codecs.H264{SPSs: ca.sps, PPSs: ca.pps}}}
 			bodies := writeAndReadVideo(t, tracks, func(*gortmplib.Writer) error { return nil })
 
 			require.Len(t, bodies, 1)
@@ -1274,19 +1274,19 @@ func TestWriterH264InvalidParameters(t *testing.T) {
 	}{
 		{
 			"empty",
-			testCodecH264.SPS2,
-			[][]byte{testCodecH264.PPS2[0], {}},
+			testCodecH264.SPSs,
+			[][]byte{testCodecH264.PPSs[0], {}},
 			"empty H264 parameter",
 		},
 		{
 			"too many sps",
 			make([][]byte, 32),
-			testCodecH264.PPS2,
+			testCodecH264.PPSs,
 			"too many H264 parameters",
 		},
 		{
 			"too many pps",
-			testCodecH264.SPS2,
+			testCodecH264.SPSs,
 			make([][]byte, 256),
 			"too many H264 parameters",
 		},
@@ -1298,8 +1298,8 @@ func TestWriterH264InvalidParameters(t *testing.T) {
 			w := &gortmplib.Writer{
 				Conn: c,
 				Tracks: []*gortmplib.Track{{Codec: &codecs.H264{
-					SPS2: ca.sps,
-					PPS2: ca.pps,
+					SPSs: ca.sps,
+					PPSs: ca.pps,
 				}}},
 			}
 			err := w.Initialize()

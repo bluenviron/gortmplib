@@ -538,7 +538,7 @@ func (w *Writer) writeTracks() error {
 			}
 
 		case *codecs.H264:
-			sps, pps := codec.SPS2, codec.PPS2
+			sps, pps := codec.SPSs, codec.PPSs
 
 			// support for the deprecated fields SPS and PPS
 			if len(sps) == 0 && codec.SPS != nil { //nolint:staticcheck

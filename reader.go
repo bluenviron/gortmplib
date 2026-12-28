@@ -201,8 +201,8 @@ func videoTrackFromSequenceStart(msg *message.VideoExSequenceStart) (*Track, err
 		sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
 
 		return &Track{Codec: &codecs.H264{
-			SPS2: sps,
-			PPS2: pps,
+			SPSs: sps,
+			PPSs: pps,
 			SPS:  sps[0], //nolint:staticcheck
 			PPS:  pps[0], //nolint:staticcheck
 		}}, nil
@@ -433,8 +433,8 @@ func (r *Reader) readTracks() (map[uint8]*Track, map[uint8]*Track, error) {
 						sps, pps := h264ParamsFromAvcC(msg.AVCConfig)
 
 						videoTracks[0] = &Track{Codec: &codecs.H264{
-							SPS2: sps,
-							PPS2: pps,
+							SPSs: sps,
+							PPSs: pps,
 							SPS:  sps[0], //nolint:staticcheck
 							PPS:  pps[0], //nolint:staticcheck
 						}}
