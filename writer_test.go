@@ -1265,45 +1265,17 @@ func TestWriterH264ConfigurationProfileAndLevel(t *testing.T) {
 	}
 }
 
-func TestWriterH264InvalidParameters(t *testing.T) {
-	for _, ca := range []struct {
-		name   string
-		sps    [][]byte
-		pps    [][]byte
-		errMsg string
-	}{
-		{
-			"empty",
-			testCodecH264.SPSs,
-			[][]byte{testCodecH264.PPSs[0], {}},
-			"empty H264 parameter",
-		},
-		{
-			"too many sps",
-			make([][]byte, 32),
-			testCodecH264.PPSs,
-			"too many H264 parameters",
-		},
-		{
-			"too many pps",
-			testCodecH264.SPSs,
-			make([][]byte, 256),
-			"too many H264 parameters",
-		},
-	} {
-		t.Run(ca.name, func(t *testing.T) {
-			c := &dummyConn{rw: &bytes.Buffer{}}
-			c.initialize()
+func TestWriterH264EmptyParameter(t *testing.T) {
+	c := &dummyConn{rw: &bytes.Buffer{}}
+	c.initialize()
 
-			w := &gortmplib.Writer{
-				Conn: c,
-				Tracks: []*gortmplib.Track{{Codec: &codecs.H264{
-					SPSs: ca.sps,
-					PPSs: ca.pps,
-				}}},
-			}
-			err := w.Initialize()
-			require.EqualError(t, err, ca.errMsg)
-		})
+	w := &gortmplib.Writer{
+		Conn: c,
+		Tracks: []*gortmplib.Track{{Codec: &codecs.H264{
+			SPSs: testCodecH264.SPSs,
+			PPSs: [][]byte{testCodecH264.PPSs[0], {}},
+		}}},
 	}
+	err := w.Initialize()
+	require.EqualError(t, err, "empty H264 parameter")
 }

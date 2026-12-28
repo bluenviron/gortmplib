@@ -19,10 +19,6 @@ import (
 )
 
 const (
-	// maximum number of SPS and PPS of an AVC decoder configuration record
-	h264MaxSPSCount = 31
-	h264MaxPPSCount = 255
-
 	h264ProfileBaseline = 66
 	h264ProfileMain     = 77
 	h264ProfileExtended = 88
@@ -180,10 +176,6 @@ func h264ProfileFlag(profile uint8) uint8 {
 }
 
 func generateAvcC(spss, ppss [][]byte) (*mp4.AVCDecoderConfiguration, error) {
-	if len(spss) > h264MaxSPSCount || len(ppss) > h264MaxPPSCount {
-		return nil, fmt.Errorf("too many H264 parameters")
-	}
-
 	for _, ps := range slices.Concat(spss, ppss) {
 		if len(ps) == 0 {
 			return nil, fmt.Errorf("empty H264 parameter")
