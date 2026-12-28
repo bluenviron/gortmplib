@@ -80,13 +80,12 @@ func h264FindParams(avcc *mp4.AVCDecoderConfiguration) ([]byte, []byte, error) {
 		return nil, nil, fmt.Errorf("H264 parameters not provided")
 	}
 
-	// a configuration record may carry more than one SPS or PPS
-	// (e.g. Wowza sends two PPS); all of them must be non-empty.
 	for _, ps := range avcc.SequenceParameterSets {
 		if len(ps.NALUnit) == 0 {
 			return nil, nil, fmt.Errorf("H264 parameters not provided")
 		}
 	}
+
 	for _, ps := range avcc.PictureParameterSets {
 		if len(ps.NALUnit) == 0 {
 			return nil, nil, fmt.Errorf("H264 parameters not provided")
