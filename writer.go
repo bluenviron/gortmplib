@@ -496,15 +496,31 @@ func (w *Writer) writeTracks() error {
 			}
 
 		case *codecs.H265:
-			vps, sps, pps := codec.VPS, codec.SPS, codec.PPS
-			if vps == nil || sps == nil || pps == nil {
-				vps = h265DefaultVPS
-				sps = h265DefaultSPS
-				pps = h265DefaultPPS
+			vps, sps, pps := codec.VPSs, codec.SPSs, codec.PPSs
+
+			// support for the deprecated fields VPS, SPS and PPS
+			if len(vps) == 0 && codec.VPS != nil { //nolint:staticcheck
+				vps = [][]byte{codec.VPS} //nolint:staticcheck
+			}
+			if len(sps) == 0 && codec.SPS != nil { //nolint:staticcheck
+				sps = [][]byte{codec.SPS} //nolint:staticcheck
+			}
+			if len(pps) == 0 && codec.PPS != nil { //nolint:staticcheck
+				pps = [][]byte{codec.PPS} //nolint:staticcheck
+			}
+
+			if len(vps) > 1 || len(sps) > 1 || len(pps) > 1 {
+				return fmt.Errorf("multiple H265 parameters are not supported")
+			}
+
+			if len(vps) == 0 || len(sps) == 0 || len(pps) == 0 {
+				vps = [][]byte{h265DefaultVPS}
+				sps = [][]byte{h265DefaultSPS}
+				pps = [][]byte{h265DefaultPPS}
 			}
 
 			var hvcc *mp4.HvcC
-			hvcc, err = generateHvcC(vps, sps, pps)
+			hvcc, err = generateHvcC(vps[0], sps[0], pps[0])
 			if err != nil {
 				return err
 			}

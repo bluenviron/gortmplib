@@ -4,8 +4,22 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 
 // H265 is the H265 codec.
 type H265 struct {
+	// VPSs of the stream.
+	VPSs [][]byte
+
+	// SPSs of the stream.
+	SPSs [][]byte
+
+	// PPSs of the stream.
+	PPSs [][]byte
+
+	// Deprecated: replaced by VPSs.
 	VPS []byte
+
+	// Deprecated: replaced by SPSs.
 	SPS []byte
+
+	// Deprecated: replaced by PPSs.
 	PPS []byte
 }
 

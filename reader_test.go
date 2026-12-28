@@ -38,13 +38,13 @@ var testCodecH264 = &codecs.H264{
 	PPSs: [][]byte{{0x68, 0xce, 0x3c, 0x80}},
 }
 
-var testCodecH265 = &codecs.H265{
-	VPS: []byte{
+var (
+	testH265VPS = []byte{
 		0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x02, 0x20,
 		0x00, 0x00, 0x03, 0x00, 0xb0, 0x00, 0x00, 0x03,
 		0x00, 0x00, 0x03, 0x00, 0x7b, 0x18, 0xb0, 0x24,
-	},
-	SPS: []byte{
+	}
+	testH265SPS = []byte{
 		0x42, 0x01, 0x01, 0x02, 0x20, 0x00, 0x00, 0x03,
 		0x00, 0xb0, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03,
 		0x00, 0x7b, 0xa0, 0x07, 0x82, 0x00, 0x88, 0x7d,
@@ -53,11 +53,19 @@ var testCodecH265 = &codecs.H265{
 		0x12, 0x49, 0x22, 0xdc, 0x91, 0xaa, 0x48, 0xfc,
 		0xa2, 0x23, 0xff, 0x00, 0x01, 0x00, 0x01, 0x6a,
 		0x02, 0x02, 0x02, 0x01,
-	},
-	PPS: []byte{
+	}
+	testH265PPS = []byte{
 		0x44, 0x01, 0xc0, 0x25, 0x2f, 0x05, 0x32, 0x40,
-	},
-}
+	}
+	testCodecH265 = &codecs.H265{
+		VPSs: [][]byte{testH265VPS},
+		SPSs: [][]byte{testH265SPS},
+		PPSs: [][]byte{testH265PPS},
+		VPS:  testH265VPS, //nolint:staticcheck
+		SPS:  testH265SPS, //nolint:staticcheck
+		PPS:  testH265PPS, //nolint:staticcheck
+	}
+)
 
 func boolToUint8(v bool) uint8 {
 	if v {
@@ -198,6 +206,20 @@ func (c *dummyConn) Write(msg message.Message) error {
 	return c.mrw.Write(msg)
 }
 
+type decodedMessageConn struct {
+	gortmplib.Conn
+	msg message.Message
+}
+
+func (c *decodedMessageConn) Read() (message.Message, error) {
+	if c.msg == nil {
+		return nil, io.EOF
+	}
+	msg := c.msg
+	c.msg = nil
+	return msg, nil
+}
+
 func TestReadTracks(t *testing.T) {
 	for _, ca := range []struct {
 		name     string
@@ -321,11 +343,7 @@ func TestReadTracks(t *testing.T) {
 		},
 		{
 			"issue mediamtx/5105 (h265, codec id 12)",
-			[]*gortmplib.Track{{Codec: &codecs.H265{
-				VPS: testCodecH265.VPS,
-				SPS: testCodecH265.SPS,
-				PPS: testCodecH265.PPS,
-			}}},
+			[]*gortmplib.Track{{Codec: testCodecH265}},
 			[]message.Message{
 				&message.DataAMF0{
 					ChunkStreamID:   4,
@@ -359,7 +377,7 @@ func TestReadTracks(t *testing.T) {
 					Codec:           message.CodecH265,
 					FrameType:       message.VideoFrameTypeKeyFrame,
 					PacketType:      message.VideoPacketTypeConfig,
-					HEVCConfig:      generateHvcC(t, testCodecH265.VPS, testCodecH265.SPS, testCodecH265.PPS),
+					HEVCConfig:      generateHvcC(t, testH265VPS, testH265SPS, testH265PPS),
 				},
 				&message.Video{
 					ChunkStreamID:   message.VideoChunkStreamID,
@@ -621,11 +639,7 @@ func TestReadTracks(t *testing.T) {
 		{
 			"issue mediamtx/2232 (xsplit broadcaster)",
 			[]*gortmplib.Track{
-				{Codec: &codecs.H265{
-					VPS: testCodecH265.VPS,
-					SPS: testCodecH265.SPS,
-					PPS: testCodecH265.PPS,
-				}},
+				{Codec: testCodecH265},
 			},
 			[]message.Message{
 				&message.DataAMF0{
@@ -658,7 +672,7 @@ func TestReadTracks(t *testing.T) {
 					ChunkStreamID:   4,
 					MessageStreamID: 0x1000000,
 					FourCC:          message.FourCCHEVC,
-					HEVCConfig:      generateHvcC(t, testCodecH265.VPS, testCodecH265.SPS, testCodecH265.PPS),
+					HEVCConfig:      generateHvcC(t, testH265VPS, testH265SPS, testH265PPS),
 				},
 				&message.VideoExCodedFrames{
 					ChunkStreamID:   4,
@@ -678,11 +692,7 @@ func TestReadTracks(t *testing.T) {
 		{
 			"h265, obs 30.0",
 			[]*gortmplib.Track{
-				{Codec: &codecs.H265{
-					VPS: testCodecH265.VPS,
-					SPS: testCodecH265.SPS,
-					PPS: testCodecH265.PPS,
-				}},
+				{Codec: testCodecH265},
 			},
 			[]message.Message{
 				&message.DataAMF0{
@@ -715,7 +725,7 @@ func TestReadTracks(t *testing.T) {
 					ChunkStreamID:   4,
 					MessageStreamID: 0x1000000,
 					FourCC:          message.FourCCHEVC,
-					HEVCConfig:      generateHvcC(t, testCodecH265.VPS, testCodecH265.SPS, testCodecH265.PPS),
+					HEVCConfig:      generateHvcC(t, testH265VPS, testH265SPS, testH265PPS),
 				},
 				&message.VideoExCodedFrames{
 					ChunkStreamID:   6,
@@ -2322,6 +2332,55 @@ func TestReaderEmptyH264Config(t *testing.T) {
 	}
 
 	require.Equal(t, 2, receivedCount)
+}
+
+func TestReaderH265RejectsMultipleParameterSets(t *testing.T) {
+	for i, name := range []string{"VPS", "SPS", "PPS"} {
+		for _, layout := range []string{"one array", "two arrays"} {
+			t.Run(name+"/"+layout, func(t *testing.T) {
+				hvcc := generateHvcC(t, testH265VPS, testH265SPS, testH265PPS)
+				errText := "multiple H265 parameters are not supported"
+				if layout == "one array" {
+					arr := &hvcc.NaluArrays[i]
+					arr.Nalus = append(arr.Nalus, arr.Nalus[0])
+					arr.NumNalus++
+				} else {
+					hvcc.NaluArrays = append(hvcc.NaluArrays, hvcc.NaluArrays[i])
+					hvcc.NumOfNaluArrays++
+					errText = "multiple H265 " + name + " are not supported"
+				}
+
+				for _, msg := range []message.Message{
+					&message.Video{
+						ChunkStreamID:   message.VideoChunkStreamID,
+						MessageStreamID: 0x1000000,
+						Codec:           message.CodecH265,
+						FrameType:       message.VideoFrameTypeKeyFrame,
+						PacketType:      message.VideoPacketTypeConfig,
+						HEVCConfig:      hvcc,
+					},
+					&message.VideoExSequenceStart{
+						ChunkStreamID:   message.VideoChunkStreamID,
+						MessageStreamID: 0x1000000,
+						FrameType:       message.VideoFrameTypeKeyFrame,
+						FourCC:          message.FourCCHEVC,
+						HEVCConfig:      hvcc,
+					},
+				} {
+					c := &dummyConn{rw: &bytes.Buffer{}}
+					c.initialize()
+					require.NoError(t, c.Write(msg))
+
+					r := &gortmplib.Reader{Conn: c}
+					require.EqualError(t, r.Initialize(), "unable to parse H265 config: "+errText)
+
+					// Bypass wire decoding to exercise the reader's own validation.
+					r = &gortmplib.Reader{Conn: &decodedMessageConn{msg: msg}}
+					require.EqualError(t, r.Initialize(), "multiple H265 parameters are not supported")
+				}
+			})
+		}
+	}
 }
 
 func TestReaderH264MultipleParameterSets(t *testing.T) {
