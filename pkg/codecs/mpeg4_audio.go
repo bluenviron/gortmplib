@@ -8,6 +8,7 @@ import (
 
 // MPEG4Audio is a MPEG-4 Audio codec.
 type MPEG4Audio struct {
+	// non-nil.
 	Config *mpeg4audio.AudioSpecificConfig
 }
 

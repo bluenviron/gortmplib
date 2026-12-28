@@ -5,13 +5,15 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 // H264 is the H264 codec.
 type H264 struct {
 	// SPSs of the stream.
-	// When read, it is guaranteed to have at least 1 entry, and each entry to have at least 1 byte.
-	// When written, it can be omitted, in that case a default value is used.
+	// This has a number of entries >= 1 and <= 31.
+	// Each entry has a length >= 1 and <= 65535.
+	// When writing, it can be empty. If one among SPSs/PPSs is empty, they are replaced by default values.
 	SPSs [][]byte
 
 	// PPSs of the stream.
-	// When read, it is guaranteed to have at least 1 entry, and each entry to have at least 1 byte.
-	// When written, it can be omitted, in that case a default value is used.
+	// This has a number of entries >= 1 and <= 255.
+	// Each entry has a length >= 1 and <= 65535.
+	// When writing, it can be empty. If one among SPSs/PPSs is empty, they are replaced by default values.
 	PPSs [][]byte
 
 	// Deprecated: replaced by SPSs.

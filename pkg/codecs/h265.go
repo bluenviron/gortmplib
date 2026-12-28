@@ -5,18 +5,21 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 // H265 is the H265 codec.
 type H265 struct {
 	// VPSs of the stream.
-	// When read, it is guaranteed to have at least 1 entry, and each entry to have at least 1 byte.
-	// When written, it can be omitted, in that case a default value is used.
+	// This has exactly 1 entry.
+	// Each entry has a length >= 1 and <= 65535.
+	// When writing, it can be empty. If one among VPSs/SPSs/PPSs is empty, they are replaced by default values.
 	VPSs [][]byte
 
 	// SPSs of the stream.
-	// When read, it is guaranteed to have at least 1 entry, and each entry to have at least 1 byte.
-	// When written, it can be omitted, in that case a default value is used.
+	// This has exactly 1 entry.
+	// Each entry has a length >= 1 and <= 65535.
+	// When writing, it can be empty. If one among VPSs/SPSs/PPSs is empty, they are replaced by default values.
 	SPSs [][]byte
 
 	// PPSs of the stream.
-	// When read, it is guaranteed to have at least 1 entry, and each entry to have at least 1 byte.
-	// When written, it can be omitted, in that case a default value is used.
+	// This has exactly 1 entry.
+	// Each entry has a length >= 1 and <= 65535.
+	// When writing, it can be empty. If one among VPSs/SPSs/PPSs is empty, they are replaced by default values.
 	PPSs [][]byte
 
 	// Deprecated: replaced by VPSs.

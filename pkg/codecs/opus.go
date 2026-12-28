@@ -8,6 +8,7 @@ import (
 
 // Opus is the Opus codec.
 type Opus struct {
+	// non-nil.
 	IDHeader *opus.IDHeader
 }
 

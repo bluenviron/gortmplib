@@ -5,7 +5,9 @@ import "github.com/bluenviron/gortmplib/pkg/message"
 // G711 is the G711 codec.
 // Sample rate is always 8khz.
 type G711 struct {
-	MULaw        bool
+	MULaw bool
+
+	// either 1 or 2.
 	ChannelCount int
 }
 

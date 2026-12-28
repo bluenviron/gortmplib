@@ -8,6 +8,7 @@ import (
 
 // FLAC is the FLAC codec.
 type FLAC struct {
+	// non-nil.
 	StreamInfo *flac.StreamInfo
 }
 
