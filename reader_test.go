@@ -2268,6 +2268,60 @@ func TestReaderRewind(t *testing.T) {
 	require.Equal(t, 4, receivedCount)
 }
 
+func TestReaderOptionalCallbacks(t *testing.T) {
+	var buf bytes.Buffer
+	bc := bytecounter.NewReadWriter(&buf)
+	mrw := message.NewReadWriter(bc, bc, true)
+
+	for _, msg := range []message.Message{
+		&message.Video{
+			ChunkStreamID:   message.VideoChunkStreamID,
+			MessageStreamID: 0x1000000,
+			Codec:           message.CodecH264,
+			FrameType:       message.VideoFrameTypeKeyFrame,
+			PacketType:      message.VideoPacketTypeConfig,
+			AVCConfig:       generateAvcC(t, testCodecH264.SPSs, testCodecH264.PPSs),
+		},
+		&message.Audio{
+			ChunkStreamID:   message.AudioChunkStreamID,
+			DTS:             100 * time.Millisecond,
+			MessageStreamID: 0x1000000,
+			Codec:           message.CodecPCMA,
+			AU:              []byte{0xd5},
+		},
+		&message.Video{
+			ChunkStreamID:   message.VideoChunkStreamID,
+			DTS:             2 * time.Second,
+			MessageStreamID: 0x1000000,
+			Codec:           message.CodecH264,
+			FrameType:       message.VideoFrameTypeKeyFrame,
+			PacketType:      message.VideoPacketTypeAU,
+			AU:              []byte{0x00, 0x00, 0x00, 0x02, 0x09, 0xf0},
+		},
+	} {
+		require.NoError(t, mrw.Write(msg))
+	}
+
+	c := &dummyConn{rw: &buf}
+	c.initialize()
+
+	r := &gortmplib.Reader{Conn: c}
+	require.NoError(t, r.Initialize())
+
+	tracks := r.Tracks()
+	require.Len(t, tracks, 2)
+	require.NoError(t, r.Read())
+	require.NoError(t, r.Read())
+
+	var received [][]byte
+	r.OnDataH264(tracks[0], func(_ time.Duration, _ time.Duration, au [][]byte) {
+		received = au
+	})
+	require.NoError(t, r.Read())
+	require.Equal(t, [][]byte{{0x09, 0xf0}}, received)
+	require.ErrorIs(t, r.Read(), io.EOF)
+}
+
 func TestReaderEmptyH264Config(t *testing.T) {
 	messages := []message.Message{
 		&message.Video{

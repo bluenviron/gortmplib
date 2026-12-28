@@ -322,9 +322,16 @@ func (r *Reader) Initialize() error {
 
 	rc.Rewind()
 
-	r.onVideoData = make(map[uint8]func(message.Message) error)
+	r.onVideoData = make(map[uint8]func(message.Message) error, len(r.videoTracks))
+	for id := range r.videoTracks {
+		r.onVideoData[id] = func(message.Message) error { return nil }
+	}
 	r.onVideoDataFinalizer = make(map[uint8]func())
-	r.onAudioData = make(map[uint8]func(message.Message) error)
+
+	r.onAudioData = make(map[uint8]func(message.Message) error, len(r.audioTracks))
+	for id := range r.audioTracks {
+		r.onAudioData[id] = func(message.Message) error { return nil }
+	}
 
 	return nil
 }
