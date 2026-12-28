@@ -1072,12 +1072,15 @@ func (w *Writer) WriteLPCM(track *Track, pts time.Duration, samples []byte) erro
 
 	rate, _ := audioRateIntToRTMP(codec.SampleRate)
 
-	le := len(samples)
-	samplesCopy := append([]byte(nil), samples...)
-
-	// convert from big endian to little endian
-	for i := 0; i < le; i += 2 {
-		samplesCopy[i], samplesCopy[i+1] = samplesCopy[i+1], samplesCopy[i]
+	depth := message.AudioDepth16
+	if codec.BitDepth == 8 {
+		depth = message.AudioDepth8
+	} else {
+		// convert from big endian to little endian
+		samples = slices.Clone(samples)
+		for i := 0; i < len(samples); i += 2 {
+			samples[i], samples[i+1] = samples[i+1], samples[i]
+		}
 	}
 
 	return w.Conn.Write(&message.Audio{
@@ -1085,9 +1088,9 @@ func (w *Writer) WriteLPCM(track *Track, pts time.Duration, samples []byte) erro
 		MessageStreamID: 0x1000000,
 		Codec:           message.CodecLPCM,
 		Rate:            rate,
-		Depth:           message.AudioDepth16,
+		Depth:           depth,
 		IsStereo:        (codec.ChannelCount == 2),
-		AU:              samplesCopy,
+		AU:              samples,
 		DTS:             pts,
 	})
 }
