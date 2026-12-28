@@ -867,9 +867,7 @@ func (r *Reader) OnDataMPEG4Audio(track *Track, cb OnDataMPEG4AudioFunc) {
 	r.onAudioData[r.audioTrackID(track)] = func(msg message.Message) error {
 		switch msg := msg.(type) {
 		case *message.Audio:
-			if msg.AACType == message.AudioAACTypeAU {
-				cb(msg.DTS, msg.AU)
-			}
+			cb(msg.DTS, msg.AU)
 
 		case *message.AudioExCodedFrames:
 			cb(msg.DTS, msg.Payload)
@@ -947,10 +945,6 @@ func (r *Reader) Read() error {
 		return nil
 	}
 
-	if audio, ok := msg.(*message.Audio); ok && audio.Codec == 0 {
-		return nil
-	}
-
 	switch msg := msg.(type) {
 	case *message.CommandAMF0:
 		switch msg.Name {
@@ -965,7 +959,22 @@ func (r *Reader) Read() error {
 
 		return r.onVideoData[0](msg)
 
-	case *message.Audio, *message.AudioExCodedFrames:
+	case *message.Audio:
+		if msg.Codec == 0 {
+			return nil
+		}
+
+		if r.audioTracks[0] == nil {
+			return fmt.Errorf("received a packet for audio track 0, but track is not set up")
+		}
+
+		if len(msg.AU) == 0 {
+			return nil
+		}
+
+		return r.onAudioData[0](msg)
+
+	case *message.AudioExCodedFrames:
 		if r.audioTracks[0] == nil {
 			return fmt.Errorf("received a packet for audio track 0, but track is not set up")
 		}
