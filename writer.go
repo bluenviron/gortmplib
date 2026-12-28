@@ -22,6 +22,13 @@ const (
 	// maximum number of SPS and PPS of an AVC decoder configuration record
 	h264MaxSPSCount = 31
 	h264MaxPPSCount = 255
+
+	h264ProfileBaseline = 66
+	h264ProfileMain     = 77
+	h264ProfileExtended = 88
+
+	h264ConstraintSet3Flag = 0x10
+	h264Level1bRank        = 21 // between twice level_idc for Levels 1.0 and 1.1
 )
 
 var (
@@ -143,21 +150,93 @@ func avcParameterSets(pss [][]byte) []mp4.AVCParameterSet {
 	return ret
 }
 
-func generateAvcC(sps, pps [][]byte) (*mp4.AVCDecoderConfiguration, error) {
-	if len(sps) > h264MaxSPSCount || len(pps) > h264MaxPPSCount {
+func h264Level1bUsesConstraintFlag(profile uint8) bool {
+	return profile == h264ProfileBaseline || profile == h264ProfileMain || profile == h264ProfileExtended
+}
+
+func h264LevelRank(profile, compatibility, level uint8) int {
+	// H.264 Level 1b is between Levels 1.0 and 1.1, regardless of its encoding.
+	if h264Level1bUsesConstraintFlag(profile) {
+		if level == 11 && compatibility&h264ConstraintSet3Flag != 0 {
+			return h264Level1bRank
+		}
+	} else if level == 9 {
+		return h264Level1bRank
+	}
+	return int(level) * 2
+}
+
+func h264ProfileFlag(profile uint8) uint8 {
+	switch profile {
+	case h264ProfileBaseline:
+		return 0x80
+	case h264ProfileMain:
+		return 0x40
+	case h264ProfileExtended:
+		return 0x20
+	default:
+		return 0
+	}
+}
+
+func generateAvcC(spss, ppss [][]byte) (*mp4.AVCDecoderConfiguration, error) {
+	if len(spss) > h264MaxSPSCount || len(ppss) > h264MaxPPSCount {
 		return nil, fmt.Errorf("too many H264 parameters")
 	}
 
-	for _, ps := range slices.Concat(sps, pps) {
+	for _, ps := range slices.Concat(spss, ppss) {
 		if len(ps) == 0 {
 			return nil, fmt.Errorf("empty H264 parameter")
 		}
 	}
 
-	var psps h264.SPS
-	err := psps.Unmarshal(sps[0])
-	if err != nil {
-		return nil, err
+	var profile uint8
+	compatibility := uint8(0xff)
+	commonProfiles := uint8(0xe0)
+	mixedProfiles := false
+	maxLevel := 0
+	for i, ps := range spss {
+		var parsed h264.SPS
+		err := parsed.Unmarshal(ps)
+		if err != nil {
+			return nil, err
+		}
+
+		if i == 0 {
+			profile = parsed.ProfileIdc
+		} else if parsed.ProfileIdc != profile {
+			mixedProfiles = true
+		}
+
+		flags := ps[2]
+		compatibility &= flags
+		commonProfiles &= flags | h264ProfileFlag(parsed.ProfileIdc)
+		maxLevel = max(maxLevel, h264LevelRank(parsed.ProfileIdc, flags, parsed.LevelIdc))
+	}
+
+	if mixedProfiles {
+		switch {
+		case commonProfiles&h264ProfileFlag(h264ProfileBaseline) != 0:
+			profile = h264ProfileBaseline
+		case commonProfiles&h264ProfileFlag(h264ProfileMain) != 0:
+			profile = h264ProfileMain
+		case commonProfiles&h264ProfileFlag(h264ProfileExtended) != 0:
+			profile = h264ProfileExtended
+		default:
+			return nil, fmt.Errorf("cannot determine a common H264 profile from the SPSs")
+		}
+	}
+
+	level := uint8(maxLevel / 2)
+	switch {
+	case maxLevel == h264Level1bRank:
+		level = 9
+		if h264Level1bUsesConstraintFlag(profile) {
+			// This signals Level 1.1 if the flag was not common to all SPSs.
+			level = 11
+		}
+	case level == 11 && h264Level1bUsesConstraintFlag(profile):
+		compatibility &^= h264ConstraintSet3Flag
 	}
 
 	return &mp4.AVCDecoderConfiguration{ // <avcc/>
@@ -165,16 +244,16 @@ func generateAvcC(sps, pps [][]byte) (*mp4.AVCDecoderConfiguration, error) {
 			Type: mp4.BoxTypeAvcC(),
 		},
 		ConfigurationVersion:       1,
-		Profile:                    psps.ProfileIdc,
-		ProfileCompatibility:       sps[0][2],
-		Level:                      psps.LevelIdc,
+		Profile:                    profile,
+		ProfileCompatibility:       compatibility,
+		Level:                      level,
 		Reserved:                   0b111111,
 		LengthSizeMinusOne:         3,
 		Reserved2:                  0b111,
-		NumOfSequenceParameterSets: uint8(len(sps)),
-		SequenceParameterSets:      avcParameterSets(sps),
-		NumOfPictureParameterSets:  uint8(len(pps)),
-		PictureParameterSets:       avcParameterSets(pps),
+		NumOfSequenceParameterSets: uint8(len(spss)),
+		SequenceParameterSets:      avcParameterSets(spss),
+		NumOfPictureParameterSets:  uint8(len(ppss)),
+		PictureParameterSets:       avcParameterSets(ppss),
 	}, nil
 }
 
