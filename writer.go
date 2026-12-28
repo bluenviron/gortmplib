@@ -187,6 +187,7 @@ func generateAvcC(spss, ppss [][]byte) (*mp4.AVCDecoderConfiguration, error) {
 	commonProfiles := uint8(0xe0)
 	mixedProfiles := false
 	maxLevel := 0
+
 	for i, ps := range spss {
 		var parsed h264.SPS
 		err := parsed.Unmarshal(ps)
