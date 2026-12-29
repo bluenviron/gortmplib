@@ -32,16 +32,7 @@ func (wc *writerChunkStream) writeChunk(ch chunk.Chunk) error {
 		}
 	}
 
-	// write header and body separately, in order to avoid allocating
-	// and copying a buffer for each chunk.
-	n := ch.MarshalHeaderTo(wc.mw.headerBuf[:], wc.hasExtendedTimestamp)
-	_, err := wc.mw.bufw.Write(wc.mw.headerBuf[:n])
-	if err != nil {
-		return err
-	}
-
-	_, err = wc.mw.bufw.Write(ch.GetBody())
-	return err
+	return ch.Write(wc.mw.bufw, wc.mw.headerBuf[:], wc.hasExtendedTimestamp)
 }
 
 func (wc *writerChunkStream) writeMessage(msg *Message) error {
