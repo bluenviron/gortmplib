@@ -840,7 +840,9 @@ func (w *Writer) WriteVP9(track *Track, pts time.Duration, frame []byte) error {
 	return w.Conn.Write(msg)
 }
 
-// WriteH265 writes a H265 access unit.
+// WriteH265 writes an H265 access unit.
+// AU must contain at least 1 element, each element must contain at least 1 byte.
+// The method might panic otherwise.
 func (w *Writer) WriteH265(track *Track, pts time.Duration, dts time.Duration, au [][]byte) error {
 	avcc, err := h264.AVCC(au).Marshal()
 	if err != nil {
@@ -888,7 +890,9 @@ func (w *Writer) WriteH265(track *Track, pts time.Duration, dts time.Duration, a
 	return w.Conn.Write(msg)
 }
 
-// WriteH264 writes a H264 access unit.
+// WriteH264 writes an H264 access unit.
+// AU must contain at least 1 element, each element must contain at least 1 byte.
+// The method might panic otherwise.
 func (w *Writer) WriteH264(track *Track, pts time.Duration, dts time.Duration, au [][]byte) error {
 	avcc, err := h264.AVCC(au).Marshal()
 	if err != nil {
@@ -1123,9 +1127,9 @@ func (w *Writer) WriteLPCM(track *Track, pts time.Duration, samples []byte) erro
 	if codec.BitDepth == 8 {
 		depth = message.AudioDepth8
 	} else {
-		// convert from big endian to little endian
+		// convert complete samples from big endian to little endian
 		samples = slices.Clone(samples)
-		for i := 0; i < len(samples); i += 2 {
+		for i := 0; i+1 < len(samples); i += 2 {
 			samples[i], samples[i+1] = samples[i+1], samples[i]
 		}
 	}
