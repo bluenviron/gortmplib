@@ -287,7 +287,6 @@ func TestReadTracks(t *testing.T) {
 						Type:          2,
 						SampleRate:    44100,
 						ChannelConfig: 2,
-						ChannelCount:  2, //nolint:staticcheck
 					},
 				},
 			},
@@ -425,7 +424,6 @@ func TestReadTracks(t *testing.T) {
 						Type:          2,
 						SampleRate:    44100,
 						ChannelConfig: 2,
-						ChannelCount:  2, //nolint:staticcheck
 					},
 				},
 			},
@@ -483,7 +481,6 @@ func TestReadTracks(t *testing.T) {
 						Type:          2,
 						SampleRate:    44100,
 						ChannelConfig: 2,
-						ChannelCount:  2, //nolint:staticcheck
 					},
 				},
 			},
@@ -589,7 +586,6 @@ func TestReadTracks(t *testing.T) {
 						Type:          2,
 						SampleRate:    44100,
 						ChannelConfig: 2,
-						ChannelCount:  2, //nolint:staticcheck
 					},
 				},
 				&message.Audio{
@@ -1277,7 +1273,6 @@ func TestReadTracks(t *testing.T) {
 							Type:          mpeg4audio.ObjectTypeAACLC,
 							SampleRate:    48000,
 							ChannelConfig: 2,
-							ChannelCount:  2, //nolint:staticcheck
 						},
 					},
 				},
@@ -1924,7 +1919,6 @@ func TestReadTracksErrors(t *testing.T) {
 							Type:          mpeg4audio.ObjectTypeAACLC,
 							SampleRate:    48000,
 							ChannelConfig: 2,
-							ChannelCount:  2, //nolint:staticcheck
 						},
 					},
 				},
