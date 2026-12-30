@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -1318,4 +1319,127 @@ func TestWriterH264EmptyParameter(t *testing.T) {
 	}
 	err := w.Initialize()
 	require.EqualError(t, err, "empty H264 parameter")
+}
+
+func TestWriterInvalidCodecParameters(t *testing.T) {
+	oversized := make([]byte, 65536)
+	for _, ca := range []struct {
+		name   string
+		codecs []codecs.Codec
+		err    string
+	}{
+		{
+			"too many H264 SPSs",
+			[]codecs.Codec{&codecs.H264{SPSs: slices.Repeat(testCodecH264.SPSs[:1], 32), PPSs: testCodecH264.PPSs}},
+			"too many H264 SPSs: 32 (maximum 31)",
+		},
+		{
+			"too many H264 PPSs",
+			[]codecs.Codec{&codecs.H264{SPSs: testCodecH264.SPSs, PPSs: slices.Repeat(testCodecH264.PPSs[:1], 256)}},
+			"too many H264 PPSs: 256 (maximum 255)",
+		},
+		{
+			"oversized H264 SPS",
+			[]codecs.Codec{&codecs.H264{SPSs: [][]byte{oversized}, PPSs: testCodecH264.PPSs}},
+			"H264 parameter is too large: 65536 bytes (maximum 65535)",
+		},
+		{
+			"oversized H264 PPS",
+			[]codecs.Codec{&codecs.H264{SPSs: testCodecH264.SPSs, PPSs: [][]byte{oversized}}},
+			"H264 parameter is too large: 65536 bytes (maximum 65535)",
+		},
+		{
+			"empty H265 VPS",
+			[]codecs.Codec{&codecs.H265{
+				VPSs: [][]byte{nil},
+				SPSs: [][]byte{testH265SPS},
+				PPSs: [][]byte{testH265PPS},
+			}},
+			"empty H265 parameter",
+		},
+		{
+			"empty H265 PPS",
+			[]codecs.Codec{&codecs.H265{
+				VPSs: [][]byte{testH265VPS},
+				SPSs: [][]byte{testH265SPS},
+				PPSs: [][]byte{nil},
+			}},
+			"empty H265 parameter",
+		},
+		{
+			"oversized H265 VPS",
+			[]codecs.Codec{&codecs.H265{
+				VPSs: [][]byte{oversized},
+				SPSs: [][]byte{testH265SPS},
+				PPSs: [][]byte{testH265PPS},
+			}},
+			"H265 parameter is too large: 65536 bytes (maximum 65535)",
+		},
+		{
+			"oversized H265 SPS",
+			[]codecs.Codec{&codecs.H265{
+				VPSs: [][]byte{testH265VPS},
+				SPSs: [][]byte{oversized},
+				PPSs: [][]byte{testH265PPS},
+			}},
+			"H265 parameter is too large: 65536 bytes (maximum 65535)",
+		},
+		{
+			"oversized H265 PPS",
+			[]codecs.Codec{&codecs.H265{
+				VPSs: [][]byte{testH265VPS},
+				SPSs: [][]byte{testH265SPS},
+				PPSs: [][]byte{oversized},
+			}},
+			"H265 parameter is too large: 65536 bytes (maximum 65535)",
+		},
+		{
+			"missing Opus ID header",
+			[]codecs.Codec{&codecs.Opus{}},
+			"Opus ID header is required",
+		},
+		{
+			"missing FLAC stream info",
+			[]codecs.Codec{&codecs.FLAC{}},
+			"FLAC stream info is required",
+		},
+		{
+			"missing primary MPEG-4 Audio config",
+			[]codecs.Codec{&codecs.MPEG4Audio{}},
+			"MPEG-4 Audio config is required",
+		},
+		{
+			"missing secondary MPEG-4 Audio config",
+			[]codecs.Codec{&codecs.G711{ChannelCount: 1}, &codecs.MPEG4Audio{}},
+			"MPEG-4 Audio config is required",
+		},
+		{
+			"invalid G711 channel count",
+			[]codecs.Codec{&codecs.G711{ChannelCount: 0}},
+			"unsupported G711 channel count: 0",
+		},
+		{
+			"invalid LPCM channel count",
+			[]codecs.Codec{&codecs.LPCM{BitDepth: 16, SampleRate: 44100, ChannelCount: 3}},
+			"unsupported LPCM channel count: 3",
+		},
+		{
+			"invalid LPCM bit depth",
+			[]codecs.Codec{&codecs.LPCM{BitDepth: 24, SampleRate: 44100, ChannelCount: 1}},
+			"unsupported LPCM bit depth: 24",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			c := &dummyConn{rw: &bytes.Buffer{}}
+			c.initialize()
+
+			tracks := make([]*gortmplib.Track, len(ca.codecs))
+			for i, codec := range ca.codecs {
+				tracks[i] = &gortmplib.Track{Codec: codec}
+			}
+
+			w := &gortmplib.Writer{Conn: c, Tracks: tracks}
+			require.EqualError(t, w.Initialize(), ca.err)
+		})
+	}
 }

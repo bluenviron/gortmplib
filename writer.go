@@ -2,6 +2,7 @@ package gortmplib
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -65,7 +66,24 @@ func boolToUint8(v bool) uint8 {
 	return 0
 }
 
+func validateParameterSetSizes(codec string, params [][]byte) error {
+	for _, ps := range params {
+		if len(ps) == 0 {
+			return fmt.Errorf("empty %s parameter", codec)
+		}
+
+		if len(ps) > math.MaxUint16 {
+			return fmt.Errorf("%s parameter is too large: %d bytes (maximum %d)", codec, len(ps), math.MaxUint16)
+		}
+	}
+	return nil
+}
+
 func generateHvcC(vps, sps, pps []byte) (*mp4.HvcC, error) {
+	if err := validateParameterSetSizes("H265", [][]byte{vps, sps, pps}); err != nil {
+		return nil, err
+	}
+
 	var psps h265.SPS
 	err := psps.Unmarshal(sps)
 	if err != nil {
@@ -176,10 +194,16 @@ func h264ProfileFlag(profile uint8) uint8 {
 }
 
 func generateAvcC(spss, ppss [][]byte) (*mp4.AVCDecoderConfiguration, error) {
-	for _, ps := range slices.Concat(spss, ppss) {
-		if len(ps) == 0 {
-			return nil, fmt.Errorf("empty H264 parameter")
-		}
+	if len(spss) > 31 {
+		return nil, fmt.Errorf("too many H264 SPSs: %d (maximum 31)", len(spss))
+	}
+
+	if len(ppss) > math.MaxUint8 {
+		return nil, fmt.Errorf("too many H264 PPSs: %d (maximum %d)", len(ppss), math.MaxUint8)
+	}
+
+	if err := validateParameterSetSizes("H264", slices.Concat(spss, ppss)); err != nil {
+		return nil, err
 	}
 
 	var profile uint8
@@ -602,6 +626,10 @@ func (w *Writer) writeTracks() error {
 	for id, track := range audioTracks {
 		switch codec := track.Codec.(type) {
 		case *codecs.Opus:
+			if codec.IDHeader == nil {
+				return fmt.Errorf("Opus ID header is required") //nolint:staticcheck
+			}
+
 			var msg message.Message = &message.AudioExSequenceStart{
 				ChunkStreamID:   message.AudioChunkStreamID,
 				MessageStreamID: 0x1000000,
@@ -623,6 +651,10 @@ func (w *Writer) writeTracks() error {
 			}
 
 		case *codecs.FLAC:
+			if codec.StreamInfo == nil {
+				return fmt.Errorf("FLAC stream info is required")
+			}
+
 			var msg message.Message = &message.AudioExSequenceStart{
 				ChunkStreamID:   message.AudioChunkStreamID,
 				MessageStreamID: 0x1000000,
@@ -645,6 +677,9 @@ func (w *Writer) writeTracks() error {
 
 		case *codecs.MPEG4Audio:
 			audioConf := codec.Config
+			if audioConf == nil {
+				return fmt.Errorf("MPEG-4 Audio config is required")
+			}
 
 			if id == 0 {
 				err = w.Conn.Write(&message.Audio{
@@ -701,6 +736,10 @@ func (w *Writer) writeTracks() error {
 				return fmt.Errorf("it is not possible to use G711 tracks as secondary tracks")
 			}
 
+			if codec.ChannelCount != 1 && codec.ChannelCount != 2 {
+				return fmt.Errorf("unsupported G711 channel count: %d", codec.ChannelCount)
+			}
+
 		case *codecs.LPCM:
 			if id != 0 {
 				return fmt.Errorf("it is not possible to use LPCM tracks as secondary tracks")
@@ -709,6 +748,14 @@ func (w *Writer) writeTracks() error {
 			_, ok := audioRateIntToRTMP(codec.SampleRate)
 			if !ok {
 				return fmt.Errorf("unsupported sample rate: %v", codec.SampleRate)
+			}
+
+			if codec.ChannelCount != 1 && codec.ChannelCount != 2 {
+				return fmt.Errorf("unsupported LPCM channel count: %d", codec.ChannelCount)
+			}
+
+			if codec.BitDepth != 8 && codec.BitDepth != 16 {
+				return fmt.Errorf("unsupported LPCM bit depth: %d", codec.BitDepth)
 			}
 		}
 	}
