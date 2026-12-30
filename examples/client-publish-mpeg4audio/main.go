@@ -44,9 +44,9 @@ func main() {
 	track := &gortmplib.Track{
 		Codec: &codecs.MPEG4Audio{
 			Config: &mpeg4audio.AudioSpecificConfig{
-				Type:         mpeg4audio.ObjectTypeAACLC,
-				SampleRate:   44100,
-				ChannelCount: 2,
+				Type:          mpeg4audio.ObjectTypeAACLC,
+				SampleRate:    44100,
+				ChannelConfig: 2,
 			},
 		},
 	}
