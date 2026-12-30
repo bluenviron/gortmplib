@@ -1313,7 +1313,6 @@ func TestServerConnImplicitAcceptAction(t *testing.T) {
 						Type:          2,
 						SampleRate:    44100,
 						ChannelConfig: 2,
-						ChannelCount:  2, //nolint:staticcheck
 					},
 				})
 				require.NoError(t, err)
