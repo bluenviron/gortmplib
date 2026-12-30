@@ -667,11 +667,13 @@ func (r *Reader) OnDataH265(track *Track, cb OnDataH26xFunc) {
 		case *message.Video:
 			switch msg.PacketType {
 			case message.VideoPacketTypeConfig:
-				vps, sps, pps, err := h265ParamsFromHvcC(msg.HEVCConfig)
-				if err != nil {
-					return err
+				if msg.HEVCConfig != nil {
+					vps, sps, pps, err := h265ParamsFromHvcC(msg.HEVCConfig)
+					if err != nil {
+						return err
+					}
+					cb(msg.DTS+msg.PTSDelta, msg.DTS, [][]byte{vps, sps, pps})
 				}
-				cb(msg.DTS+msg.PTSDelta, msg.DTS, [][]byte{vps, sps, pps})
 
 			case message.VideoPacketTypeAU:
 				var au h264.AVCC
