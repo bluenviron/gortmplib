@@ -124,6 +124,7 @@ func TestWriter(t *testing.T) {
 		"pcmu",
 		"lpcm 8-bit",
 		"lpcm 16-bit",
+		"lpcm 16-bit odd length",
 	} {
 		t.Run(ca, func(t *testing.T) {
 			var tracks []*gortmplib.Track
@@ -210,7 +211,7 @@ func TestWriter(t *testing.T) {
 					ChannelCount: 1,
 				}})
 
-			case "lpcm 8-bit", "lpcm 16-bit":
+			case "lpcm 8-bit", "lpcm 16-bit", "lpcm 16-bit odd length":
 				bitDepth := 16
 				if ca == "lpcm 8-bit" {
 					bitDepth = 8
@@ -834,14 +835,19 @@ func TestWriter(t *testing.T) {
 					AU:              []byte{1, 2},
 				}, msg)
 
-			case "lpcm 8-bit", "lpcm 16-bit":
+			case "lpcm 8-bit", "lpcm 16-bit", "lpcm 16-bit odd length":
 				depth := message.AudioDepth16
 				samples := []byte{1, 2}
 				wantSamples := []byte{2, 1}
-				if ca == "lpcm 8-bit" {
+				switch ca {
+				case "lpcm 8-bit":
 					depth = message.AudioDepth8
 					samples = []byte{1, 2, 3}
 					wantSamples = []byte{1, 2, 3}
+
+				case "lpcm 16-bit odd length":
+					samples = []byte{1, 2, 3, 4, 5}
+					wantSamples = []byte{2, 1, 4, 3, 5}
 				}
 
 				err = w.WriteLPCM(tracks[0], 0, samples)
