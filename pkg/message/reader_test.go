@@ -126,7 +126,7 @@ var readWriterCases = []struct {
 			MessageStreamID: 0x1000000,
 			FourCC:          message.FourCCOpus,
 			OpusConfig: &opus.IDHeader{
-				Version:             0x1,
+				Version:             0x1, //nolint:staticcheck // still populated by Unmarshal
 				ChannelCount:        0x2,
 				PreSkip:             0x3801,
 				InputSampleRate:     0xc05d0000,

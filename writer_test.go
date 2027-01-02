@@ -173,7 +173,6 @@ func TestWriter(t *testing.T) {
 			case "opus":
 				tracks = append(tracks, &gortmplib.Track{Codec: &codecs.Opus{
 					IDHeader: &opus.IDHeader{
-						Version:      0x1,
 						ChannelCount: 2,
 						PreSkip:      3840,
 					},
@@ -717,7 +716,7 @@ func TestWriter(t *testing.T) {
 					MessageStreamID: 0x1000000,
 					FourCC:          message.FourCCOpus,
 					OpusConfig: &opus.IDHeader{
-						Version:             1,
+						Version:             1, //nolint:staticcheck // still populated by Unmarshal
 						PreSkip:             3840,
 						ChannelCount:        2,
 						ChannelMappingTable: []uint8{},

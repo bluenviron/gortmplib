@@ -1588,7 +1588,7 @@ func TestReadTracks(t *testing.T) {
 			[]*gortmplib.Track{
 				{Codec: &codecs.Opus{
 					IDHeader: &opus.IDHeader{
-						Version:             0x1,
+						Version:             0x1, //nolint:staticcheck // still populated by Unmarshal
 						ChannelCount:        2,
 						PreSkip:             14337,
 						InputSampleRate:     3227320320,
@@ -1620,7 +1620,6 @@ func TestReadTracks(t *testing.T) {
 					MessageStreamID: 0x1000000,
 					FourCC:          0x4f707573,
 					OpusConfig: &opus.IDHeader{
-						Version:              0x1,
 						ChannelCount:         0x2,
 						PreSkip:              0x3801,
 						InputSampleRate:      0xc05d0000,

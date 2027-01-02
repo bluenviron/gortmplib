@@ -259,8 +259,8 @@ func audioTrackFromExtendedMessages(
 		}
 
 		return &Track{Codec: &codecs.AC3{
-			SampleRate:   syncInfo.SampleRate(),
-			ChannelCount: bsi.ChannelCount(),
+			SampleRate:   ac3.SampleRate(syncInfo.Fscod),
+			ChannelCount: ac3.ChannelCount(bsi.Acmod, bsi.LfeOn),
 		}}, nil
 
 	default:
